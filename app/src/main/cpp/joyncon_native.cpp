@@ -61,6 +61,7 @@ struct DeviceCtx {
     std::string name;
     std::string rawCodesJson = "[]";
     std::map<int, AbsInfoCache> absInfo;
+    std::map<int, bool> absArmed; // configurator: stick must return to centre before it records again
     std::thread th;
 };
 
@@ -99,6 +100,19 @@ std::mutex g_mapping_mutex;
 std::atomic<bool> g_dpad_up{false}, g_dpad_down{false}, g_dpad_left{false}, g_dpad_right{false};
 
 std::atomic<bool> g_supervisor_running{false};
+
+// Axis layout of the virtual gamepad.
+//  ANDROID (default): right stick -> ABS_Z/ABS_RZ, ZL/ZR -> ABS_BRAKE/ABS_GAS. This is what Android's
+//    input stack, SDL and Steam Link read as "right stick" and "triggers" for a generic gamepad.
+//  LINUX: right stick -> ABS_RX/ABS_RY, ZL/ZR -> ABS_Z/ABS_RZ (the original layout). On Android that
+//    made the triggers show up AS the right stick, and the real right stick was ignored.
+std::atomic<bool> g_layout_android{true};
+bool g_uinput_layout_android = true; // layout the current uinput device was created with
+std::mutex g_emit_mutex;             // serialises writes vs. uinput re-creation
+
+// Last deliberate raw input (button press / stick pushed past 60%), for the guided configurator.
+struct LastRaw { long seq = 0; int role = 0; int type = 0; int code = 0; int dir = 0; };
+LastRaw g_last_raw;
 std::thread g_supervisor_thread;
 
 const std::map<std::string, OutputSpec> &output_table() {
@@ -243,6 +257,8 @@ void parse_mapping(const std::string &json) {
     StickCal lc = parse_cal("leftCal");
     StickCal rc = parse_cal("rightCal");
 
+    g_layout_android = (extract_str(json, "axisLayout") != "LINUX");
+
     std::lock_guard<std::mutex> lock(g_mapping_mutex);
     g_mapping = std::move(newMapping);
     g_leftCal = lc;
@@ -351,6 +367,7 @@ bool try_open_and_identify(int role, int &outFd, std::string &outName, std::map<
 }
 
 void emit(int type, int code, int value) {
+    std::lock_guard<std::mutex> lock(g_emit_mutex);
     if (g_uinput_fd < 0) return;
     struct input_event ev{};
     ev.type = type;
@@ -409,11 +426,11 @@ void handle_key(int role, int code, int value) {
         case OutKind::DPAD_LEFT: g_dpad_left = pressed; update_hat_x(); break;
         case OutKind::DPAD_RIGHT: g_dpad_right = pressed; update_hat_x(); break;
         case OutKind::TRIGGER_L_AXIS:
-            emit(EV_ABS, ABS_Z, pressed ? 255 : 0);
+            emit(EV_ABS, g_uinput_layout_android ? ABS_BRAKE : ABS_Z, pressed ? 255 : 0);
             emit(EV_SYN, SYN_REPORT, 0);
             break;
         case OutKind::TRIGGER_R_AXIS:
-            emit(EV_ABS, ABS_RZ, pressed ? 255 : 0);
+            emit(EV_ABS, g_uinput_layout_android ? ABS_GAS : ABS_RZ, pressed ? 255 : 0);
             emit(EV_SYN, SYN_REPORT, 0);
             break;
         default: break;
@@ -462,10 +479,34 @@ void handle_abs(int role, int code, int value, DeviceCtx &ctx) {
     int outVal = (int) std::lround(centered * 32767.0);
     int outCode = (spec.kind == OutKind::STICK_LX) ? ABS_X
                 : (spec.kind == OutKind::STICK_LY) ? ABS_Y
-                : (spec.kind == OutKind::STICK_RX) ? ABS_RX
-                : ABS_RY;
+                : (spec.kind == OutKind::STICK_RX) ? (g_uinput_layout_android ? ABS_Z : ABS_RX)
+                : (g_uinput_layout_android ? ABS_RZ : ABS_RY);
     emit(EV_ABS, outCode, outVal);
     emit(EV_SYN, SYN_REPORT, 0);
+}
+
+void record_raw(int role, int type, int code, int dir) {
+    std::lock_guard<std::mutex> lock(g_state_mutex);
+    g_last_raw.seq++;
+    g_last_raw.role = role;
+    g_last_raw.type = type;
+    g_last_raw.code = code;
+    g_last_raw.dir = dir;
+}
+
+void track_abs_for_config(int role, int code, int value, DeviceCtx &ctx) {
+    int minIn = -32767, maxIn = 32767;
+    auto it = ctx.absInfo.find(code);
+    if (it != ctx.absInfo.end() && it->second.known) { minIn = it->second.minVal; maxIn = it->second.maxVal; }
+    if (maxIn == minIn) return;
+    double c = ((double) (value - minIn) / (double) (maxIn - minIn)) * 2.0 - 1.0;
+    auto armed = ctx.absArmed.find(code);
+    bool isArmed = (armed == ctx.absArmed.end()) ? true : armed->second;
+    if (std::fabs(c) < 0.3) { ctx.absArmed[code] = true; return; }
+    if (std::fabs(c) > 0.6 && isArmed) {
+        ctx.absArmed[code] = false;
+        record_raw(role, 1, code, c > 0 ? 1 : -1);
+    }
 }
 
 void reader_loop(DeviceCtx *ctx, int role) {
@@ -487,8 +528,13 @@ void reader_loop(DeviceCtx *ctx, int role) {
             while (true) {
                 ssize_t n = read(fd, &ev, sizeof(ev));
                 if (n != (ssize_t) sizeof(ev)) break;
-                if (ev.type == EV_KEY) handle_key(role, ev.code, ev.value);
-                else if (ev.type == EV_ABS) handle_abs(role, ev.code, ev.value, *ctx);
+                if (ev.type == EV_KEY) {
+                    if (ev.value == 1) record_raw(role, 0, ev.code, 1);
+                    handle_key(role, ev.code, ev.value);
+                } else if (ev.type == EV_ABS) {
+                    track_abs_for_config(role, ev.code, ev.value, *ctx);
+                    handle_abs(role, ev.code, ev.value, *ctx);
+                }
             }
         }
     }
@@ -533,8 +579,11 @@ bool create_uinput_device() {
     }
 
     ioctl(fd, UI_SET_EVBIT, EV_ABS);
-    for (int code : {ABS_X, ABS_Y, ABS_RX, ABS_RY, ABS_HAT0X, ABS_HAT0Y, ABS_Z, ABS_RZ}) {
-        ioctl(fd, UI_SET_ABSBIT, code);
+    const bool android = g_layout_android.load();
+    if (android) {
+        for (int code : {ABS_X, ABS_Y, ABS_Z, ABS_RZ, ABS_HAT0X, ABS_HAT0Y, ABS_BRAKE, ABS_GAS}) ioctl(fd, UI_SET_ABSBIT, code);
+    } else {
+        for (int code : {ABS_X, ABS_Y, ABS_RX, ABS_RY, ABS_HAT0X, ABS_HAT0Y, ABS_Z, ABS_RZ}) ioctl(fd, UI_SET_ABSBIT, code);
     }
 
     struct uinput_setup usetup{};
@@ -562,14 +611,20 @@ bool create_uinput_device() {
     };
     setup_abs(ABS_X, -32767, 32767, 1000);
     setup_abs(ABS_Y, -32767, 32767, 1000);
-    setup_abs(ABS_RX, -32767, 32767, 1000);
-    setup_abs(ABS_RY, -32767, 32767, 1000);
     setup_abs(ABS_HAT0X, -1, 1, 0);
     setup_abs(ABS_HAT0Y, -1, 1, 0);
-    // min == 0 is what makes Android/Unity read these as unidirectional trigger axes (0.0-1.0)
-    // rather than a symmetric joystick axis (-1.0-1.0).
-    setup_abs(ABS_Z, 0, 255, 0);
-    setup_abs(ABS_RZ, 0, 255, 0);
+    // Trigger axes use min == 0 so they read as unidirectional (0.0-1.0), sticks are symmetric.
+    if (android) {
+        setup_abs(ABS_Z, -32767, 32767, 1000);   // right stick X
+        setup_abs(ABS_RZ, -32767, 32767, 1000);  // right stick Y
+        setup_abs(ABS_BRAKE, 0, 255, 0);         // ZL
+        setup_abs(ABS_GAS, 0, 255, 0);           // ZR
+    } else {
+        setup_abs(ABS_RX, -32767, 32767, 1000);
+        setup_abs(ABS_RY, -32767, 32767, 1000);
+        setup_abs(ABS_Z, 0, 255, 0);
+        setup_abs(ABS_RZ, 0, 255, 0);
+    }
 
     if (ioctl(fd, UI_DEV_CREATE) < 0) {
         std::lock_guard<std::mutex> lock(g_state_mutex);
@@ -579,13 +634,19 @@ bool create_uinput_device() {
         return false;
     }
 
-    g_uinput_fd = fd;
+    {
+        std::lock_guard<std::mutex> lock(g_emit_mutex);
+        g_uinput_fd = fd;
+        g_uinput_layout_android = android;
+    }
     g_uinput_active = true;
-    LOGI("Created uinput device 'JoynCon Virtual Gamepad' (uid=%d)", (int) getuid());
+    LOGI("Created uinput device 'JoynCon Virtual Gamepad' (uid=%d, layout=%s)", (int) getuid(),
+         android ? "ANDROID" : "LINUX");
     return true;
 }
 
 void destroy_uinput_device() {
+    std::lock_guard<std::mutex> lock(g_emit_mutex);
     if (g_uinput_fd >= 0) {
         ioctl(g_uinput_fd, UI_DEV_DESTROY);
         close(g_uinput_fd);
@@ -684,6 +745,7 @@ Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeStartMerge(JNIEn
     parse_mapping(chars ? chars : "");
     if (chars) env->ReleaseStringUTFChars(mappingJson, chars);
 
+    if (g_uinput_fd >= 0 && g_uinput_layout_android != g_layout_android.load()) destroy_uinput_device();
     if (g_uinput_fd < 0) {
         if (!create_uinput_device()) return JNI_FALSE;
     }
@@ -698,6 +760,11 @@ Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeUpdateMapping(JN
     const char *chars = env->GetStringUTFChars(mappingJson, nullptr);
     parse_mapping(chars ? chars : "");
     if (chars) env->ReleaseStringUTFChars(mappingJson, chars);
+    // Axis layout switched while running: rebuild the virtual gamepad with the new axes.
+    if (g_uinput_fd >= 0 && g_uinput_layout_android != g_layout_android.load()) {
+        destroy_uinput_device();
+        create_uinput_device();
+    }
 }
 
 JNIEXPORT void JNICALL
@@ -751,7 +818,14 @@ Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeGetStatusJson(JN
             << ",\"name\":\"" << json_escape(g_right.name) << "\""
             << ",\"rawCodes\":" << (g_right.rawCodesJson.empty() ? "[]" : g_right.rawCodesJson) << "},";
         out << "\"uinputActive\":" << (g_uinput_active.load() ? "true" : "false") << ",";
-        out << "\"detail\":\"" << json_escape(g_last_error) << "\"";
+        out << "\"detail\":\"" << json_escape(g_last_error) << "\",";
+        out << "\"layout\":\"" << (g_uinput_layout_android ? "ANDROID" : "LINUX") << "\",";
+        // Keep lastRaw LAST: RootMain strips it to decide whether the rest of the status changed.
+        out << "\"lastRaw\":{\"seq\":" << g_last_raw.seq
+            << ",\"role\":\"" << (g_last_raw.role == ROLE_RIGHT ? "RIGHT" : "LEFT") << "\""
+            << ",\"type\":\"" << (g_last_raw.type == 1 ? "ABS" : "KEY") << "\""
+            << ",\"code\":" << g_last_raw.code
+            << ",\"dir\":" << g_last_raw.dir << "}";
     }
     out << "}";
     return env->NewStringUTF(out.str().c_str());

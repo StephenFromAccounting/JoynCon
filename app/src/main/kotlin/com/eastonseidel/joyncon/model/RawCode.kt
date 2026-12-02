@@ -26,7 +26,7 @@ enum class LogicalOutput(val label: String) {
     TRIGGER_ZR("ZR"),
     /**
      * Same physical ZL/ZR press, but written to the virtual gamepad as a full-swing analog trigger
-     * axis (kernel ABS_Z/ABS_RZ) instead of a button (BTN_TL2/BTN_TR2). Some games — Unity's default
+     * axis (kernel ABS_BRAKE/ABS_GAS in the default Android layout, ABS_Z/ABS_RZ in the Linux layout) instead of a button (BTN_TL2/BTN_TR2). Some games — Unity's default
      * Android gamepad profile included — read shoulder triggers as AXIS_LTRIGGER/AXIS_RTRIGGER only
      * and never see a plain button press there, even though Joy-Cons don't have pressure-sensitive
      * triggers to begin with (it's just digital press -> 0 or max).

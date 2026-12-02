@@ -13,20 +13,23 @@ import java.io.File
  *   su -c "CLASSPATH=<base.apk> app_process -Djava.library.path=<nativeLibDir> /system/bin \
  *          com.eastonseidel.joyncon.root.RootMain [mapping.json]"
  *
- * Runs the exact same native merge engine as the Shizuku bridge, but directly as root, so it does
- * not depend on Shizuku's UserService machinery at all. Killing this process releases the
- * EVIOCGRAB on both Joy-Cons and destroys the virtual gamepad (the kernel does that on fd close).
+ * Runs the same native merge engine as the Shizuku bridge, but directly as root. Writes its live
+ * status (including the last raw input, used by the guided configurator) to [STATUS_FILE] and
+ * re-applies the mapping file whenever the app saves a change to it.
  */
 object RootMain {
     private const val TAG = "JoynConRoot"
     const val PID_FILE = "/data/local/tmp/joyncon_root.pid"
+    const val STATUS_FILE = "/data/local/tmp/joyncon_status.json"
 
     @JvmStatic
     fun main(args: Array<String>) {
-        val mapping = args.getOrNull(0)
-            ?.let { path -> runCatching { File(path).readText() }.getOrNull() }
+        val mappingFile = args.getOrNull(0)?.let { File(it) }
+        val mapping = mappingFile
+            ?.let { runCatching { it.readText() }.getOrNull() }
             ?.takeIf { it.isNotBlank() }
             ?: MappingJson.encode(RemapConfig(entries = DefaultMapping.entries))
+        var mappingStamp = mappingFile?.lastModified() ?: 0L
 
         runCatching { File(PID_FILE).writeText(android.os.Process.myPid().toString()) }
         log("JoynCon root merge starting, pid=${android.os.Process.myPid()} uid=${android.os.Process.myUid()}")
@@ -38,14 +41,32 @@ object RootMain {
 
         Runtime.getRuntime().addShutdownHook(Thread { runCatching { bridge.stopMerge() } })
 
-        var last = ""
+        val statusFile = File(STATUS_FILE)
+        var lastStatus = ""
+        var lastLogged = ""
         while (true) {
             val status = bridge.statusJson()
-            if (status != last) {
-                log("status $status")
-                last = status
+            if (status != lastStatus) {
+                runCatching { statusFile.writeText(status) }
+                lastStatus = status
+                // lastRaw changes on every button press; only log when the rest of the status changes.
+                val core = status.substringBefore(",\"lastRaw\"")
+                if (core != lastLogged) {
+                    log("status $core}")
+                    lastLogged = core
+                }
             }
-            Thread.sleep(1000)
+            if (mappingFile != null) {
+                val stamp = mappingFile.lastModified()
+                if (stamp != mappingStamp) {
+                    mappingStamp = stamp
+                    runCatching { mappingFile.readText() }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
+                        bridge.updateMapping(it)
+                        log("mapping reloaded from ${mappingFile.path}")
+                    }
+                }
+            }
+            Thread.sleep(150)
         }
     }
 

@@ -27,6 +27,16 @@ object RootLauncher {
         su(cmd)
     }
 
+    /** Writes the mapping file that a running [RootMain] watches; it re-applies it within ~150 ms. */
+    suspend fun pushMapping(context: Context, config: com.eastonseidel.joyncon.model.RemapConfig) = withContext(Dispatchers.IO) {
+        runCatching { File(context.filesDir, "root_mapping.json").writeText(MappingJson.encode(config)) }
+    }
+
+    /** Latest status JSON written by [RootMain], or null if root mode isn't running / su unavailable. */
+    suspend fun readStatus(): String? = withContext(Dispatchers.IO) {
+        RootShell.exec("cat ${RootMain.STATUS_FILE} 2>/dev/null")?.takeIf { it.startsWith("{") }
+    }
+
     suspend fun stop(): String = withContext(Dispatchers.IO) { su(stopCommand() + "; echo stopped") }
 
     suspend fun log(): String = withContext(Dispatchers.IO) { su("tail -n 25 $LOG_FILE") }

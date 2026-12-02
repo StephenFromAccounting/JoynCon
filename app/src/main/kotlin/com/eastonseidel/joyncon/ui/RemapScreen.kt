@@ -32,6 +32,7 @@ import com.eastonseidel.joyncon.model.LogicalOutput
 import com.eastonseidel.joyncon.model.MappingEntry
 import com.eastonseidel.joyncon.model.RawCodeType
 import com.eastonseidel.joyncon.model.RemapConfig
+import com.eastonseidel.joyncon.root.RootLauncher
 import com.eastonseidel.joyncon.shizuku.BridgeClient
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -47,6 +48,28 @@ fun RemapScreen() {
     val config by repo.configFlow.collectAsState(initial = RemapConfig())
 
     var detected by remember { mutableStateOf<List<DetectedCode>>(emptyList()) }
+    var wizardOpen by remember { mutableStateOf(false) }
+
+    // Every change goes to both engines: the Shizuku bridge (if bound) and root mode's mapping file.
+    fun applyConfig(updated: RemapConfig) {
+        scope.launch {
+            repo.save(updated)
+            RootLauncher.pushMapping(context, updated)
+            BridgeClient.updateMapping(MappingJson.encode(updated))
+        }
+    }
+
+    if (wizardOpen) {
+        ControlWizard(
+            current = config,
+            onSave = { updated ->
+                applyConfig(updated)
+                wizardOpen = false
+            },
+            onCancel = { wizardOpen = false },
+        )
+        return
+    }
 
     Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Remap", style = MaterialTheme.typography.headlineMedium)
@@ -57,6 +80,20 @@ fun RemapScreen() {
             style = MaterialTheme.typography.bodySmall,
         )
 
+        Button(onClick = { wizardOpen = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Guided setup: press each control")
+        }
+
+        OutlinedButton(
+            onClick = { applyConfig(config.copy(axisLayout = if (config.axisLayout == "LINUX") "ANDROID" else "LINUX")) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                if (config.axisLayout == "LINUX") "Axis layout: Linux (right stick on RX/RY). Tap for Android"
+                else "Axis layout: Android (right stick on Z/RZ). Tap for Linux"
+            )
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
                 val json = BridgeClient.scanRawDevices()
@@ -66,7 +103,9 @@ fun RemapScreen() {
             OutlinedButton(onClick = {
                 scope.launch {
                     repo.resetToDefault()
-                    BridgeClient.updateMapping(MappingJson.encode(repo.configFlow.first()))
+                    val fresh = repo.configFlow.first()
+                    RootLauncher.pushMapping(context, fresh)
+                    BridgeClient.updateMapping(MappingJson.encode(fresh))
                 }
             }) { Text("Reset to default") }
         }
@@ -75,26 +114,14 @@ fun RemapScreen() {
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(config.entries) { entry ->
-                MappingRow(entry) { newOutput ->
-                    val updated = config.with(entry.copy(output = newOutput))
-                    scope.launch {
-                        repo.save(updated)
-                        BridgeClient.updateMapping(MappingJson.encode(updated))
-                    }
-                }
+                MappingRow(entry) { newOutput -> applyConfig(config.with(entry.copy(output = newOutput))) }
             }
 
             if (detected.isNotEmpty()) {
                 item { HorizontalDivider() }
                 item { Text("Detected but not yet mapped", style = MaterialTheme.typography.titleSmall) }
                 items(detected.filter { d -> config.entries.none { it.role == d.role && it.rawType == d.type && it.rawCode == d.code } }) { d ->
-                    DetectedRow(d) { output ->
-                        val updated = config.with(MappingEntry(d.role, d.type, d.code, output))
-                        scope.launch {
-                            repo.save(updated)
-                            BridgeClient.updateMapping(MappingJson.encode(updated))
-                        }
-                    }
+                    DetectedRow(d) { output -> applyConfig(config.with(MappingEntry(d.role, d.type, d.code, output))) }
                 }
             }
         }
