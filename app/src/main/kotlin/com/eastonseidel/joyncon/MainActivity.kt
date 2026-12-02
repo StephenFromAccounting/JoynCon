@@ -8,6 +8,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +20,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Brightness4
+import androidx.compose.material.icons.filled.Brightness7
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Menu
@@ -26,6 +31,7 @@ import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -34,6 +40,7 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.eastonseidel.joyncon.data.AppPrefs
 import com.eastonseidel.joyncon.data.AppTheme
+import com.eastonseidel.joyncon.data.ThemeMode
 import com.eastonseidel.joyncon.service.ConnectionState
 import com.eastonseidel.joyncon.shizuku.ShizukuHelper
 import com.eastonseidel.joyncon.ui.ConnectionScreen
@@ -99,6 +107,7 @@ private fun AppShell() {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val theme by AppPrefs.theme.collectAsState()
+    val mode by AppPrefs.mode.collectAsState()
 
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
     BackHandler(enabled = !drawerState.isOpen && !immersive && screen != Screen.MAPPINGS) { screen = Screen.MAPPINGS }
@@ -108,6 +117,7 @@ private fun AppShell() {
         gesturesEnabled = !immersive,
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface, drawerShape = MaterialTheme.shapes.extraLarge) {
+              Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     "JoynCon",
                     style = MaterialTheme.typography.headlineSmall,
@@ -152,12 +162,41 @@ private fun AppShell() {
                         modifier = Modifier.padding(horizontal = 12.dp),
                     )
                 }
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                Text(
+                    "Mode",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(start = 28.dp, bottom = 8.dp),
+                )
+                ThemeMode.values().forEach { m ->
+                    NavigationDrawerItem(
+                        label = { Text(m.label) },
+                        icon = {
+                            Icon(
+                                when (m) {
+                                    ThemeMode.DARK -> Icons.Filled.Brightness4
+                                    ThemeMode.LIGHT -> Icons.Filled.Brightness7
+                                    ThemeMode.SYSTEM -> Icons.Filled.BrightnessAuto
+                                },
+                                contentDescription = null,
+                            )
+                        },
+                        shape = MaterialTheme.shapes.extraLarge,
+                        selected = mode == m,
+                        onClick = { AppPrefs.setMode(m) },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                }
                 Spacer(Modifier.height(16.dp))
+              }
             }
         },
     ) {
         // Flat colour, or the tinted Mica-style gradient on Metro21.
         Box(Modifier.fillMaxSize().background(LocalThemeStyle.current.background)) {
+          // A plain Box doesn't set a default text/icon colour (Surface did), so set it here:
+          // white on dark themes, dark on light themes, for everything outside cards.
+          CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 if (!immersive) {
                     // Transparent top bar: just the menu button and the screen name.
@@ -176,6 +215,7 @@ private fun AppShell() {
                     }
                 }
             }
+          }
         }
     }
 }

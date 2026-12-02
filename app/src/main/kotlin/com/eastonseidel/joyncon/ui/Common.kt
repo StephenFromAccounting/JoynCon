@@ -69,7 +69,8 @@ fun StatusLight(
                     null -> "?"
                 },
                 fontWeight = FontWeight.Bold,
-                color = tint,
+                // Text follows the mode (white on dark, dark on light); only the icon carries the colour.
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
         if (detail != null) {
@@ -89,7 +90,7 @@ fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = LocalThemeStyle.current.cardColor, contentColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = LocalThemeStyle.current.cardColor, contentColor = MaterialTheme.colorScheme.onSurface),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

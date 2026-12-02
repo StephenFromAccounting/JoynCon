@@ -14,6 +14,9 @@ enum class AppTheme(val label: String) {
     HYRULE("Hyrule (Zelda)"),
 }
 
+/** Light or dark version of the chosen theme. */
+enum class ThemeMode(val label: String) { DARK("Dark"), LIGHT("Light"), SYSTEM("Follow phone") }
+
 /** Which engine "Connect" drives. */
 enum class Engine(val label: String) { ROOT("ROOT"), SHIZUKU("SHIZUKU") }
 
@@ -26,11 +29,15 @@ object AppPrefs {
     private const val FILE = "joyncon_ui"
     private const val KEY_THEME = "theme"
     private const val KEY_ENGINE = "engine"
+    private const val KEY_MODE = "theme_mode"
 
     private var prefs: SharedPreferences? = null
 
     private val _theme = MutableStateFlow(AppTheme.METRO12)
     val theme: StateFlow<AppTheme> = _theme
+
+    private val _mode = MutableStateFlow(ThemeMode.DARK)
+    val mode: StateFlow<ThemeMode> = _mode
 
     private val _engine = MutableStateFlow(Engine.ROOT)
     val engine: StateFlow<Engine> = _engine
@@ -39,12 +46,18 @@ object AppPrefs {
         val p = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         prefs = p
         _theme.value = AppTheme.values().firstOrNull { it.name == p.getString(KEY_THEME, null) } ?: AppTheme.METRO12
+        _mode.value = ThemeMode.values().firstOrNull { it.name == p.getString(KEY_MODE, null) } ?: ThemeMode.DARK
         _engine.value = Engine.values().firstOrNull { it.name == p.getString(KEY_ENGINE, null) } ?: Engine.ROOT
     }
 
     fun setTheme(theme: AppTheme) {
         _theme.value = theme
         prefs?.edit()?.putString(KEY_THEME, theme.name)?.apply()
+    }
+
+    fun setMode(mode: ThemeMode) {
+        _mode.value = mode
+        prefs?.edit()?.putString(KEY_MODE, mode.name)?.apply()
     }
 
     fun setEngine(engine: Engine) {

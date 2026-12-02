@@ -34,6 +34,7 @@ import com.eastonseidel.joyncon.model.RawCodeType
 import com.eastonseidel.joyncon.model.RemapConfig
 import com.eastonseidel.joyncon.root.RootLauncher
 import com.eastonseidel.joyncon.ui.theme.LocalJoyConColors
+import com.eastonseidel.joyncon.ui.theme.LocalThemeStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import org.json.JSONObject
@@ -195,12 +196,18 @@ fun ControlWizard(current: RemapConfig, onSave: (RemapConfig) -> Unit, onCancel:
 @Composable
 private fun JoyConDiagram(activeSide: JoyConRole, activeSpot: String) {
     val jc = LocalJoyConColors.current
+    val light = LocalThemeStyle.current.isLight
+    // Highlight chip = the bright accent in either mode (the light-mode icon colours are deep shades),
+    // so its dark label is always >= 5:1.
+    val leftHi = if (light) MaterialTheme.colorScheme.primary else jc.left
+    val rightHi = if (light) MaterialTheme.colorScheme.secondary else jc.right
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ControllerHalf(
             title = "LEFT Joy-Con",
             spots = listOf("ZL" to "ZL (back trigger)", "L" to "L (shoulder)", "MINUS" to "−", "LSTICK" to "Stick / L3", "DPAD" to "▲ ▼ ◀ ▶", "CAPTURE" to "■ Capture"),
             active = activeSpot.takeIf { activeSide == JoyConRole.LEFT },
             body = jc.left,
+            highlight = leftHi,
             modifier = Modifier.weight(1f),
         )
         ControllerHalf(
@@ -208,13 +215,21 @@ private fun JoyConDiagram(activeSide: JoyConRole, activeSpot: String) {
             spots = listOf("ZR" to "ZR (back trigger)", "R" to "R (shoulder)", "PLUS" to "+", "FACE" to "X  A  B  Y", "RSTICK" to "Stick / R3", "HOME" to "⌂ Home"),
             active = activeSpot.takeIf { activeSide == JoyConRole.RIGHT },
             body = jc.right,
+            highlight = rightHi,
             modifier = Modifier.weight(1f),
         )
     }
 }
 
 @Composable
-private fun ControllerHalf(title: String, spots: List<Pair<String, String>>, active: String?, body: Color, modifier: Modifier) {
+private fun ControllerHalf(
+    title: String,
+    spots: List<Pair<String, String>>,
+    active: String?,
+    body: Color,
+    highlight: Color,
+    modifier: Modifier,
+) {
     // Each half is drawn in its Joy-Con colour; the control for the current step is highlighted.
     Column(
         modifier
@@ -226,7 +241,7 @@ private fun ControllerHalf(title: String, spots: List<Pair<String, String>>, act
         verticalArrangement = Arrangement.spacedBy(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White)
+        Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         spots.forEach { (id, label) ->
             val on = id == active
             Text(
@@ -234,10 +249,11 @@ private fun ControllerHalf(title: String, spots: List<Pair<String, String>>, act
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(MaterialTheme.shapes.medium)
-                    .background(if (on) body else Color.Transparent)
+                    .background(if (on) highlight else Color.Transparent)
                     .padding(vertical = 6.dp),
                 textAlign = TextAlign.Center,
-                color = if (on) Color.Black else Color.White,
+                // Highlight chip is the bright Joy-Con colour, so its label is always dark; the rest follow the mode.
+                color = if (on) Color(0xFF1A1A1A) else MaterialTheme.colorScheme.onSurface,
                 fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
             )
         }
