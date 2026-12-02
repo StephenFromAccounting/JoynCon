@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,7 +18,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -26,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
@@ -45,13 +49,11 @@ import com.eastonseidel.joyncon.data.AppPrefs
 import com.eastonseidel.joyncon.data.AppTheme
 import com.eastonseidel.joyncon.service.ConnectionState
 import com.eastonseidel.joyncon.shizuku.ShizukuHelper
-import com.eastonseidel.joyncon.ui.BridgeScreen
+import com.eastonseidel.joyncon.ui.ConnectionScreen
 import com.eastonseidel.joyncon.ui.ConsoleScreen
-import com.eastonseidel.joyncon.ui.DeviceScreen
 import com.eastonseidel.joyncon.ui.MappingsScreen
-import com.eastonseidel.joyncon.ui.RootScreen
-import com.eastonseidel.joyncon.ui.ShizukuScreen
 import com.eastonseidel.joyncon.ui.theme.JoynConTheme
+import com.eastonseidel.joyncon.ui.theme.LocalThemeStyle
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -84,10 +86,7 @@ class MainActivity : ComponentActivity() {
 /** Menu entries, in drawer order. Mappings is the home screen. */
 private enum class Screen(val title: String) {
     MAPPINGS("Mapping"),
-    ROOT("Root"),
-    SHIZUKU("Shizuku"),
-    BRIDGE("Bridge"),
-    DEVICES("Device identifier"),
+    CONNECTION("Connection"),
     CONSOLE("Verbose console"),
 }
 
@@ -108,7 +107,7 @@ private fun AppShell() {
         drawerState = drawerState,
         gesturesEnabled = !immersive,
         drawerContent = {
-            ModalDrawerSheet {
+            ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface, drawerShape = MaterialTheme.shapes.extraLarge) {
                 Text(
                     "JoynCon",
                     style = MaterialTheme.typography.headlineSmall,
@@ -118,6 +117,17 @@ private fun AppShell() {
                 Screen.values().forEach { s ->
                     NavigationDrawerItem(
                         label = { Text(s.title) },
+                        icon = {
+                            Icon(
+                                when (s) {
+                                    Screen.MAPPINGS -> Icons.Filled.SportsEsports
+                                    Screen.CONNECTION -> Icons.Filled.Link
+                                    Screen.CONSOLE -> Icons.Filled.Code
+                                },
+                                contentDescription = null,
+                            )
+                        },
+                        shape = MaterialTheme.shapes.extraLarge,
                         selected = screen == s,
                         onClick = {
                             screen = s
@@ -135,6 +145,8 @@ private fun AppShell() {
                 AppTheme.values().forEach { t ->
                     NavigationDrawerItem(
                         label = { Text(t.label) },
+                        icon = { Icon(Icons.Filled.Palette, contentDescription = null) },
+                        shape = MaterialTheme.shapes.extraLarge,
                         selected = theme == t,
                         onClick = { AppPrefs.setTheme(t) },
                         modifier = Modifier.padding(horizontal = 12.dp),
@@ -144,7 +156,8 @@ private fun AppShell() {
             }
         },
     ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        // Flat colour, or the tinted Mica-style gradient on Metro21.
+        Box(Modifier.fillMaxSize().background(LocalThemeStyle.current.background)) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 if (!immersive) {
                     // Transparent top bar: just the menu button and the screen name.
@@ -158,10 +171,7 @@ private fun AppShell() {
                 Box(Modifier.fillMaxSize()) {
                     when (screen) {
                         Screen.MAPPINGS -> MappingsScreen(onImmersiveChange = { immersive = it })
-                        Screen.ROOT -> RootScreen()
-                        Screen.SHIZUKU -> ShizukuScreen()
-                        Screen.BRIDGE -> BridgeScreen()
-                        Screen.DEVICES -> DeviceScreen()
+                        Screen.CONNECTION -> ConnectionScreen()
                         Screen.CONSOLE -> ConsoleScreen()
                     }
                 }

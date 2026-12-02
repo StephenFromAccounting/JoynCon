@@ -5,15 +5,14 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Accessibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,7 +47,7 @@ fun AccessibilityBridgeDialog(onDismiss: () -> Unit) {
         title = { Text("Accessibility bridge") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatusLight("Bridge enabled", enabled)
+                StatusLight("Bridge enabled", enabled, iconOn = Icons.Filled.Accessibility, iconOff = Icons.Filled.Accessibility)
                 Text("Shizuku mode only, buttons only. Root mode does not need it.", style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.accessibility_disclosure_body), style = MaterialTheme.typography.bodySmall)
             }
@@ -60,12 +59,14 @@ fun AccessibilityBridgeDialog(onDismiss: () -> Unit) {
             }) { Text("Accept & open settings") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        shape = MaterialTheme.shapes.extraLarge,
+        containerColor = MaterialTheme.colorScheme.surface,
     )
 }
 
-/** Full-page version for the "Bridge" menu entry. */
+/** Accessibility bridge section (same format and consent flow as before), shown first on the Wireless ADB tab. */
 @Composable
-fun BridgeScreen() {
+fun BridgeSection() {
     val context = LocalContext.current
     var showDisclosure by remember { mutableStateOf(false) }
     val enabled = remember { isAccessibilityBridgeEnabled(context) }
@@ -85,17 +86,12 @@ fun BridgeScreen() {
         )
     }
 
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        SectionCard("Accessibility bridge (Shizuku mode)") {
-            StatusLight("Bridge enabled", enabled)
-            Text(
-                "A second, buttons-only way to merge, for phones where Shizuku can't reach /dev/uinput. " +
-                    "It can never merge the sticks. Root mode doesn't use it.",
-            )
-            Button(onClick = { showDisclosure = true }) { Text("Open Accessibility settings") }
-        }
+    SectionCard("Accessibility bridge") {
+        StatusLight("Bridge enabled", enabled, iconOn = Icons.Filled.Accessibility, iconOff = Icons.Filled.Accessibility)
+        Text(
+            "Buttons-only backup path for phones where Shizuku can't reach /dev/uinput. It can't merge sticks, and root mode doesn't need it.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        AppButton(onClick = { showDisclosure = true }) { Text("Open Accessibility settings") }
     }
 }

@@ -24,6 +24,8 @@ data class RemapConfig(
     val rightStickCalibration: StickCalibration = StickCalibration(),
     /** "ANDROID" = right stick on ABS_Z/RZ, triggers on BRAKE/GAS (what Android/Steam Link expect). "LINUX" = old layout. */
     val axisLayout: String = "ANDROID",
+    /** Controller translation profile: "EMULATOR", "XBOX", "PS4" or "PS5" (see ControllerProfile). */
+    val profile: String = "EMULATOR",
 ) {
     fun outputFor(role: JoyConRole, type: RawCodeType, code: Int): LogicalOutput =
         entries.firstOrNull { it.role == role && it.rawType == type && it.rawCode == code }?.output

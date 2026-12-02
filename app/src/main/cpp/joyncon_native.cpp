@@ -106,9 +106,97 @@ std::atomic<bool> g_supervisor_running{false};
 //    input stack, SDL and Steam Link read as "right stick" and "triggers" for a generic gamepad.
 //  LINUX: right stick -> ABS_RX/ABS_RY, ZL/ZR -> ABS_Z/ABS_RZ (the original layout). On Android that
 //    made the triggers show up AS the right stick, and the real right stick was ignored.
-std::atomic<bool> g_layout_android{true};
-bool g_uinput_layout_android = true; // layout the current uinput device was created with
-std::mutex g_emit_mutex;             // serialises writes vs. uinput re-creation
+// Controller translation profiles. Each one gives the virtual gamepad a real controller's identity
+// (vendor/product/version) so Android loads that controller's key-layout file, and emits exactly the
+// codes that layout expects. Verified against AOSP frameworks/base/data/keyboards:
+//   EMULATOR  generic id  -> Generic.kl : right stick Z/RZ, triggers GAS/BRAKE, X=0x133 Y=0x134
+//   XBOX      045e:028e   -> Vendor_045e_Product_028e.kl : right stick RX/RY, triggers Z/RZ
+//   PS4       054c:09cc v8111 -> ..._09cc_Version_8111.kl : like XBOX but X=0x134(square) Y=0x133(triangle)
+//   PS5       054c:0ce6   -> ..._0ce6.kl (needs CONFIG_HID_PLAYSTATION, same as PS4) or, without it,
+//                            ..._0ce6_fallback.kl : raw codes 304-317, right stick Z/RZ, triggers RX/RY
+//   LINUX     generic id, right stick RX/RY, triggers Z/RZ (old "Linux" axis layout, kept for compatibility)
+// Home always goes out as BTN_MODE, which every one of those layouts maps to BUTTON_MODE (Guide / Steam / PS).
+enum Profile { P_EMULATOR = 0, P_XBOX = 1, P_PS4 = 2, P_PS5 = 3, P_LINUX = 4 };
+enum Layout { L_ANDROID = 0, L_LINUX = 1, L_SONYRAW = 2 };
+
+std::atomic<int> g_want_profile{P_EMULATOR};
+std::atomic<bool> g_ps5_fallback{false};          // set by root mode after reading /proc/config.gz
+std::atomic<int> g_cur_profile{P_EMULATOR};        // what the current uinput device was created as
+std::atomic<bool> g_cur_fallback{false};
+std::mutex g_emit_mutex;                           // serialises writes vs. uinput re-creation
+
+int profile_from_name(const std::string &n, const std::string &legacyLayout) {
+    if (n == "XBOX") return P_XBOX;
+    if (n == "PS4") return P_PS4;
+    if (n == "PS5") return P_PS5;
+    if (n == "EMULATOR") return P_EMULATOR;
+    return legacyLayout == "LINUX" ? P_LINUX : P_EMULATOR;
+}
+
+const char *profile_label(int p) {
+    switch (p) {
+        case P_XBOX: return "XBOX";
+        case P_PS4: return "PS4";
+        case P_PS5: return "PS5";
+        case P_LINUX: return "LINUX";
+        default: return "EMULATOR";
+    }
+}
+
+Layout layout_for(int profile, bool fallback) {
+    switch (profile) {
+        case P_XBOX: case P_PS4: case P_LINUX: return L_LINUX;
+        case P_PS5: return fallback ? L_SONYRAW : L_LINUX;
+        default: return L_ANDROID;
+    }
+}
+
+/** Key code to emit for a standard (Linux) button code under the active profile. */
+int translate_key(int stdCode) {
+    int p = g_cur_profile.load();
+    bool fb = g_cur_fallback.load();
+    if (p == P_PS5 && fb) {
+        switch (stdCode) { // Vendor_054c_Product_0ce6_fallback.kl
+            case BTN_WEST: return 304;   // square   -> BUTTON_X
+            case BTN_SOUTH: return 305;  // cross    -> BUTTON_A
+            case BTN_EAST: return 306;   // circle   -> BUTTON_B
+            case BTN_NORTH: return 307;  // triangle -> BUTTON_Y
+            case BTN_TL: return 308;
+            case BTN_TR: return 309;
+            case BTN_TL2: return 310;
+            case BTN_TR2: return 311;
+            case BTN_SELECT: return 312;
+            case BTN_START: return 313;
+            case BTN_THUMBL: return 314;
+            case BTN_THUMBR: return 315;
+            case BTN_MODE: return 316;
+            case BTN_Z: return 317;      // capture -> BUTTON_1 (touchpad click on a real pad)
+            default: return stdCode;
+        }
+    }
+    return stdCode;
+}
+
+/** Output button -> standard code. PlayStation layouts read X/Y by position (square = X = west). */
+int std_code_for_output(int tableCode) {
+    int p = g_cur_profile.load();
+    if (p == P_PS4 || p == P_PS5) {
+        if (tableCode == BTN_NORTH) return BTN_WEST;  // our BUTTON_X -> square
+        if (tableCode == BTN_WEST) return BTN_NORTH;  // our BUTTON_Y -> triangle
+    }
+    return tableCode;
+}
+
+int stick_rx_code() { Layout l = layout_for(g_cur_profile.load(), g_cur_fallback.load()); return l == L_LINUX ? ABS_RX : ABS_Z; }
+int stick_ry_code() { Layout l = layout_for(g_cur_profile.load(), g_cur_fallback.load()); return l == L_LINUX ? ABS_RY : ABS_RZ; }
+int trigger_l_code() {
+    Layout l = layout_for(g_cur_profile.load(), g_cur_fallback.load());
+    return l == L_ANDROID ? ABS_BRAKE : (l == L_LINUX ? ABS_Z : ABS_RX);
+}
+int trigger_r_code() {
+    Layout l = layout_for(g_cur_profile.load(), g_cur_fallback.load());
+    return l == L_ANDROID ? ABS_GAS : (l == L_LINUX ? ABS_RZ : ABS_RY);
+}
 
 // Last deliberate raw input (button press / stick pushed past 60%), for the guided configurator.
 struct LastRaw { long seq = 0; int role = 0; int type = 0; int code = 0; int dir = 0; };
@@ -257,7 +345,8 @@ void parse_mapping(const std::string &json) {
     StickCal lc = parse_cal("leftCal");
     StickCal rc = parse_cal("rightCal");
 
-    g_layout_android = (extract_str(json, "axisLayout") != "LINUX");
+    g_want_profile = profile_from_name(extract_str(json, "profile"), extract_str(json, "axisLayout"));
+    g_ps5_fallback = extract_bool(json, "ps5Fallback");
 
     std::lock_guard<std::mutex> lock(g_mapping_mutex);
     g_mapping = std::move(newMapping);
@@ -418,7 +507,10 @@ void handle_key(int role, int code, int value) {
     bool pressed = value != 0;
     switch (spec.kind) {
         case OutKind::KEY:
-            emit(EV_KEY, spec.keyCode, pressed ? 1 : 0);
+            emit(EV_KEY, translate_key(std_code_for_output(spec.keyCode)), pressed ? 1 : 0);
+            // Real pads send ZL/ZR as a button AND a full trigger axis; do both so every layout sees it.
+            if (spec.keyCode == BTN_TL2) emit(EV_ABS, trigger_l_code(), pressed ? 255 : 0);
+            if (spec.keyCode == BTN_TR2) emit(EV_ABS, trigger_r_code(), pressed ? 255 : 0);
             emit(EV_SYN, SYN_REPORT, 0);
             break;
         case OutKind::DPAD_UP: g_dpad_up = pressed; update_hat_y(); break;
@@ -426,11 +518,13 @@ void handle_key(int role, int code, int value) {
         case OutKind::DPAD_LEFT: g_dpad_left = pressed; update_hat_x(); break;
         case OutKind::DPAD_RIGHT: g_dpad_right = pressed; update_hat_x(); break;
         case OutKind::TRIGGER_L_AXIS:
-            emit(EV_ABS, g_uinput_layout_android ? ABS_BRAKE : ABS_Z, pressed ? 255 : 0);
+            emit(EV_ABS, trigger_l_code(), pressed ? 255 : 0);
+            emit(EV_KEY, translate_key(BTN_TL2), pressed ? 1 : 0);
             emit(EV_SYN, SYN_REPORT, 0);
             break;
         case OutKind::TRIGGER_R_AXIS:
-            emit(EV_ABS, g_uinput_layout_android ? ABS_GAS : ABS_RZ, pressed ? 255 : 0);
+            emit(EV_ABS, trigger_r_code(), pressed ? 255 : 0);
+            emit(EV_KEY, translate_key(BTN_TR2), pressed ? 1 : 0);
             emit(EV_SYN, SYN_REPORT, 0);
             break;
         default: break;
@@ -479,8 +573,8 @@ void handle_abs(int role, int code, int value, DeviceCtx &ctx) {
     int outVal = (int) std::lround(centered * 32767.0);
     int outCode = (spec.kind == OutKind::STICK_LX) ? ABS_X
                 : (spec.kind == OutKind::STICK_LY) ? ABS_Y
-                : (spec.kind == OutKind::STICK_RX) ? (g_uinput_layout_android ? ABS_Z : ABS_RX)
-                : (g_uinput_layout_android ? ABS_RZ : ABS_RY);
+                : (spec.kind == OutKind::STICK_RX) ? stick_rx_code()
+                : stick_ry_code();
     emit(EV_ABS, outCode, outVal);
     emit(EV_SYN, SYN_REPORT, 0);
 }
@@ -565,6 +659,13 @@ void release_device(DeviceCtx &ctx) {
 }
 
 bool create_uinput_device() {
+    const int profile = g_want_profile.load();
+    const bool fallback = g_ps5_fallback.load();
+    // Codes below are computed from g_cur_*, so publish the target profile first.
+    g_cur_profile = profile;
+    g_cur_fallback = fallback;
+    const Layout layout = layout_for(profile, fallback);
+
     int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
     if (fd < 0) {
         std::lock_guard<std::mutex> lock(g_state_mutex);
@@ -575,23 +676,36 @@ bool create_uinput_device() {
 
     ioctl(fd, UI_SET_EVBIT, EV_KEY);
     for (auto &kv : output_table()) {
-        if (kv.second.kind == OutKind::KEY) ioctl(fd, UI_SET_KEYBIT, kv.second.keyCode);
+        if (kv.second.kind == OutKind::KEY) ioctl(fd, UI_SET_KEYBIT, translate_key(std_code_for_output(kv.second.keyCode)));
     }
+    // Trigger buttons are always sent alongside the trigger axes.
+    ioctl(fd, UI_SET_KEYBIT, translate_key(BTN_TL2));
+    ioctl(fd, UI_SET_KEYBIT, translate_key(BTN_TR2));
 
     ioctl(fd, UI_SET_EVBIT, EV_ABS);
-    const bool android = g_layout_android.load();
-    if (android) {
-        for (int code : {ABS_X, ABS_Y, ABS_Z, ABS_RZ, ABS_HAT0X, ABS_HAT0Y, ABS_BRAKE, ABS_GAS}) ioctl(fd, UI_SET_ABSBIT, code);
-    } else {
-        for (int code : {ABS_X, ABS_Y, ABS_RX, ABS_RY, ABS_HAT0X, ABS_HAT0Y, ABS_Z, ABS_RZ}) ioctl(fd, UI_SET_ABSBIT, code);
-    }
+    const int rsX = stick_rx_code(), rsY = stick_ry_code(), trL = trigger_l_code(), trR = trigger_r_code();
+    for (int code : {ABS_X, ABS_Y, rsX, rsY, trL, trR, ABS_HAT0X, ABS_HAT0Y}) ioctl(fd, UI_SET_ABSBIT, code);
 
     struct uinput_setup usetup{};
-    usetup.id.bustype = BUS_VIRTUAL;
-    usetup.id.vendor = 0x0ee2;
-    usetup.id.product = 0x0001;
-    usetup.id.version = 1;
-    strncpy(usetup.name, "JoynCon Virtual Gamepad", sizeof(usetup.name) - 1);
+    const char *name = "JoynCon Virtual Gamepad";
+    switch (profile) {
+        case P_XBOX:
+            usetup.id.bustype = BUS_USB; usetup.id.vendor = 0x045e; usetup.id.product = 0x028e; usetup.id.version = 0x0114;
+            name = "Microsoft X-Box 360 pad";
+            break;
+        case P_PS4:
+            usetup.id.bustype = BUS_USB; usetup.id.vendor = 0x054c; usetup.id.product = 0x09cc; usetup.id.version = 0x8111;
+            name = "Sony Interactive Entertainment Wireless Controller";
+            break;
+        case P_PS5:
+            usetup.id.bustype = BUS_USB; usetup.id.vendor = 0x054c; usetup.id.product = 0x0ce6; usetup.id.version = 0x8111;
+            name = "Sony Interactive Entertainment DualSense Wireless Controller";
+            break;
+        default:
+            usetup.id.bustype = BUS_VIRTUAL; usetup.id.vendor = 0x0ee2; usetup.id.product = 0x0001; usetup.id.version = 1;
+            break;
+    }
+    strncpy(usetup.name, name, sizeof(usetup.name) - 1);
     if (ioctl(fd, UI_DEV_SETUP, &usetup) < 0) {
         std::lock_guard<std::mutex> lock(g_state_mutex);
         g_last_error = std::string("UI_DEV_SETUP failed: ") + strerror(errno);
@@ -611,20 +725,13 @@ bool create_uinput_device() {
     };
     setup_abs(ABS_X, -32767, 32767, 1000);
     setup_abs(ABS_Y, -32767, 32767, 1000);
+    setup_abs(rsX, -32767, 32767, 1000);
+    setup_abs(rsY, -32767, 32767, 1000);
+    // min == 0 makes Android read the triggers as one-directional (0.0-1.0) axes.
+    setup_abs(trL, 0, 255, 0);
+    setup_abs(trR, 0, 255, 0);
     setup_abs(ABS_HAT0X, -1, 1, 0);
     setup_abs(ABS_HAT0Y, -1, 1, 0);
-    // Trigger axes use min == 0 so they read as unidirectional (0.0-1.0), sticks are symmetric.
-    if (android) {
-        setup_abs(ABS_Z, -32767, 32767, 1000);   // right stick X
-        setup_abs(ABS_RZ, -32767, 32767, 1000);  // right stick Y
-        setup_abs(ABS_BRAKE, 0, 255, 0);         // ZL
-        setup_abs(ABS_GAS, 0, 255, 0);           // ZR
-    } else {
-        setup_abs(ABS_RX, -32767, 32767, 1000);
-        setup_abs(ABS_RY, -32767, 32767, 1000);
-        setup_abs(ABS_Z, 0, 255, 0);
-        setup_abs(ABS_RZ, 0, 255, 0);
-    }
 
     if (ioctl(fd, UI_DEV_CREATE) < 0) {
         std::lock_guard<std::mutex> lock(g_state_mutex);
@@ -637,11 +744,9 @@ bool create_uinput_device() {
     {
         std::lock_guard<std::mutex> lock(g_emit_mutex);
         g_uinput_fd = fd;
-        g_uinput_layout_android = android;
     }
     g_uinput_active = true;
-    LOGI("Created uinput device 'JoynCon Virtual Gamepad' (uid=%d, layout=%s)", (int) getuid(),
-         android ? "ANDROID" : "LINUX");
+    LOGI("Created virtual gamepad '%s' profile=%s layout=%d uid=%d", name, profile_label(profile), (int) layout, (int) getuid());
     return true;
 }
 
@@ -745,7 +850,7 @@ Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeStartMerge(JNIEn
     parse_mapping(chars ? chars : "");
     if (chars) env->ReleaseStringUTFChars(mappingJson, chars);
 
-    if (g_uinput_fd >= 0 && g_uinput_layout_android != g_layout_android.load()) destroy_uinput_device();
+    if (g_uinput_fd >= 0 && (g_cur_profile.load() != g_want_profile.load() || g_cur_fallback.load() != g_ps5_fallback.load())) destroy_uinput_device();
     if (g_uinput_fd < 0) {
         if (!create_uinput_device()) return JNI_FALSE;
     }
@@ -761,7 +866,7 @@ Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeUpdateMapping(JN
     parse_mapping(chars ? chars : "");
     if (chars) env->ReleaseStringUTFChars(mappingJson, chars);
     // Axis layout switched while running: rebuild the virtual gamepad with the new axes.
-    if (g_uinput_fd >= 0 && g_uinput_layout_android != g_layout_android.load()) {
+    if (g_uinput_fd >= 0 && (g_cur_profile.load() != g_want_profile.load() || g_cur_fallback.load() != g_ps5_fallback.load())) {
         destroy_uinput_device();
         create_uinput_device();
     }
@@ -819,7 +924,8 @@ Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeGetStatusJson(JN
             << ",\"rawCodes\":" << (g_right.rawCodesJson.empty() ? "[]" : g_right.rawCodesJson) << "},";
         out << "\"uinputActive\":" << (g_uinput_active.load() ? "true" : "false") << ",";
         out << "\"detail\":\"" << json_escape(g_last_error) << "\",";
-        out << "\"layout\":\"" << (g_uinput_layout_android ? "ANDROID" : "LINUX") << "\",";
+        out << "\"profile\":\"" << profile_label(g_cur_profile.load()) << "\",";
+        out << "\"ps5Fallback\":" << (g_cur_fallback.load() ? "true" : "false") << ",";
         // Keep lastRaw LAST: RootMain strips it to decide whether the rest of the status changed.
         out << "\"lastRaw\":{\"seq\":" << g_last_raw.seq
             << ",\"role\":\"" << (g_last_raw.role == ROLE_RIGHT ? "RIGHT" : "LEFT") << "\""

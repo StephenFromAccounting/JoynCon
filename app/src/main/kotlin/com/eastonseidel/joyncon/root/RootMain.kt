@@ -22,6 +22,24 @@ object RootMain {
     const val PID_FILE = "/data/local/tmp/joyncon_root.pid"
     const val STATUS_FILE = "/data/local/tmp/joyncon_status.json"
 
+    /**
+     * Android only uses the DualSense layout file when the kernel has CONFIG_HID_PLAYSTATION; otherwise
+     * it uses Vendor_054c_Product_0ce6_fallback.kl. Android decides by reading /proc/config.gz (missing
+     * or unreadable = not present), so do exactly the same here. Root can read it; normal apps can't.
+     */
+    private val ps5Fallback: Boolean by lazy {
+        val cfg = runCatching {
+            java.util.zip.GZIPInputStream(File("/proc/config.gz").inputStream()).bufferedReader().use { it.readText() }
+        }.getOrNull()
+        cfg == null || !(cfg.contains("CONFIG_HID_PLAYSTATION=y") || cfg.contains("CONFIG_HID_PLAYSTATION=m"))
+    }
+
+    /** Adds the root-only kernel facts to the mapping JSON before it reaches the native engine. */
+    private fun withKernelFlags(mapping: String): String {
+        val t = mapping.trimStart()
+        return if (t.startsWith("{")) "{\"ps5Fallback\":$ps5Fallback," + t.substring(1) else mapping
+    }
+
     @JvmStatic
     fun main(args: Array<String>) {
         val mappingFile = args.getOrNull(0)?.let { File(it) }
@@ -36,7 +54,8 @@ object RootMain {
 
         val bridge = UInputBridgeService()
         log("uinputWritable=${bridge.isUinputWritable()} evdevReadable=${bridge.isEvdevReadable()}")
-        val ok = bridge.startMerge(mapping)
+        log("kernel CONFIG_HID_PLAYSTATION present=${!ps5Fallback} (PS5 profile uses the ${if (ps5Fallback) "fallback" else "standard"} layout)")
+        val ok = bridge.startMerge(withKernelFlags(mapping))
         log("startMerge=$ok")
 
         Runtime.getRuntime().addShutdownHook(Thread { runCatching { bridge.stopMerge() } })
@@ -61,7 +80,7 @@ object RootMain {
                 if (stamp != mappingStamp) {
                     mappingStamp = stamp
                     runCatching { mappingFile.readText() }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
-                        bridge.updateMapping(it)
+                        bridge.updateMapping(withKernelFlags(it))
                         log("mapping reloaded from ${mappingFile.path}")
                     }
                 }

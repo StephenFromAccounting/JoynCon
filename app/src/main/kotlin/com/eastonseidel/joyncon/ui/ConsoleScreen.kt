@@ -15,7 +15,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,13 +79,13 @@ fun ConsoleScreen() {
             FilterChip(selected = auto, onClick = { auto = !auto }, label = { Text("Auto 2s") })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { scope.launch { text = read(source) } }) { Text("Refresh") }
-            OutlinedButton(onClick = {
+            AppOutlinedButton(onClick = { scope.launch { text = read(source) } }) { Text("Refresh") }
+            AppOutlinedButton(onClick = {
                 context.getSystemService(ClipboardManager::class.java)
                     ?.setPrimaryClip(ClipData.newPlainText("JoynCon ${source.label}", text))
                 Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
             }) { Text("Copy") }
-            OutlinedButton(onClick = {
+            AppOutlinedButton(onClick = {
                 scope.launch {
                     if (source == Source.LOGCAT) withContext(Dispatchers.IO) { RootShell.exec("logcat -c") }
                     text = ""

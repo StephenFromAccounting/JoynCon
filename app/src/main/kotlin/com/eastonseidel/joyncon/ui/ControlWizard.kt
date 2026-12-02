@@ -1,19 +1,17 @@
 package com.eastonseidel.joyncon.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -168,9 +166,9 @@ fun ControlWizard(current: RemapConfig, onSave: (RemapConfig) -> Unit, onCancel:
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { if (index > 0) index -= 1 }, enabled = index > 0) { Text("Back") }
-                OutlinedButton(onClick = { index += 1 }) { Text("Skip") }
-                OutlinedButton(onClick = onCancel) { Text("Cancel") }
+                AppOutlinedButton(onClick = { if (index > 0) index -= 1 }, enabled = index > 0) { Text("Back") }
+                AppOutlinedButton(onClick = { index += 1 }) { Text("Skip") }
+                AppOutlinedButton(onClick = onCancel) { Text("Cancel") }
             }
         } else {
             Text("Done. Here is what each control will do:", style = MaterialTheme.typography.titleMedium)
@@ -185,9 +183,9 @@ fun ControlWizard(current: RemapConfig, onSave: (RemapConfig) -> Unit, onCancel:
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onSave(buildConfig(current, captured)) }) { Text("Save") }
-                OutlinedButton(onClick = { captured = emptyMap(); index = 0 }) { Text("Start over") }
-                OutlinedButton(onClick = onCancel) { Text("Cancel") }
+                AppButton(onClick = { onSave(buildConfig(current, captured)) }) { Text("Save") }
+                AppOutlinedButton(onClick = { captured = emptyMap(); index = 0 }) { Text("Start over") }
+                AppOutlinedButton(onClick = onCancel) { Text("Cancel") }
             }
         }
     }
@@ -220,8 +218,10 @@ private fun ControllerHalf(title: String, spots: List<Pair<String, String>>, act
     // Each half is drawn in its Joy-Con colour; the control for the current step is highlighted.
     Column(
         modifier
-            .clip(RoundedCornerShape(28.dp))
-            .background(body)
+            .clip(MaterialTheme.shapes.extraLarge)
+            // Tinted panel + full-colour outline: keeps the Joy-Con colour but white text stays readable.
+            .background(body.copy(alpha = 0.35f))
+            .border(2.dp, body, MaterialTheme.shapes.extraLarge)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -233,11 +233,11 @@ private fun ControllerHalf(title: String, spots: List<Pair<String, String>>, act
                 label,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (on) Color(0xFF1E1E1E) else Color.Transparent)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(if (on) body else Color.Transparent)
                     .padding(vertical = 6.dp),
                 textAlign = TextAlign.Center,
-                color = Color.White,
+                color = if (on) Color.Black else Color.White,
                 fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
             )
         }

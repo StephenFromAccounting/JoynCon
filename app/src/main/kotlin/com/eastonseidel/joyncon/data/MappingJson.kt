@@ -25,6 +25,7 @@ object MappingJson {
             put("leftCal", calJson(config.leftStickCalibration))
             put("rightCal", calJson(config.rightStickCalibration))
             put("axisLayout", config.axisLayout)
+            put("profile", config.profile)
         }.toString()
     }
 

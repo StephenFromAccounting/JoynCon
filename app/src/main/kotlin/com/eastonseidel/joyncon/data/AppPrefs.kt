@@ -6,8 +6,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 enum class AppTheme(val label: String) {
+    METRO12("Metro12 (Windows 8, square)"),
+    METRO21("Metro21 (Windows 11, Mica)"),
     SWITCH_NEON("Switch Neon (blue / red)"),
     SWITCH_SPLAT("Switch Splat (green / pink)"),
+    OLED("OLED Black"),
+    HYRULE("Hyrule (Zelda)"),
 }
 
 /** Which engine "Connect" drives. */
@@ -25,7 +29,7 @@ object AppPrefs {
 
     private var prefs: SharedPreferences? = null
 
-    private val _theme = MutableStateFlow(AppTheme.SWITCH_NEON)
+    private val _theme = MutableStateFlow(AppTheme.METRO12)
     val theme: StateFlow<AppTheme> = _theme
 
     private val _engine = MutableStateFlow(Engine.ROOT)
@@ -34,7 +38,7 @@ object AppPrefs {
     fun init(context: Context) {
         val p = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         prefs = p
-        _theme.value = AppTheme.values().firstOrNull { it.name == p.getString(KEY_THEME, null) } ?: AppTheme.SWITCH_NEON
+        _theme.value = AppTheme.values().firstOrNull { it.name == p.getString(KEY_THEME, null) } ?: AppTheme.METRO12
         _engine.value = Engine.values().firstOrNull { it.name == p.getString(KEY_ENGINE, null) } ?: Engine.ROOT
     }
 

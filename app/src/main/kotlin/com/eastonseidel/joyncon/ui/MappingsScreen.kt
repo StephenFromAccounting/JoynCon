@@ -10,13 +10,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Adb
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.BluetoothConnected
+import androidx.compose.material.icons.filled.BluetoothDisabled
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -36,6 +43,7 @@ import com.eastonseidel.joyncon.data.AppPrefs
 import com.eastonseidel.joyncon.data.Engine
 import com.eastonseidel.joyncon.data.MappingJson
 import com.eastonseidel.joyncon.data.RemapRepository
+import com.eastonseidel.joyncon.model.ControllerProfile
 import com.eastonseidel.joyncon.model.JoyConRole
 import com.eastonseidel.joyncon.model.KernelCodeNames
 import com.eastonseidel.joyncon.model.LogicalOutput
@@ -128,23 +136,35 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
     ) {
         item {
             SectionCard("Status") {
-                StatusLight("Left Joy-Con connected", connection.leftSeen, onColor = jc.left)
-                StatusLight("Right Joy-Con connected", connection.rightSeen, onColor = jc.right)
+                StatusLight(
+                    "Left Joy-Con", connection.leftSeen, onColor = jc.left,
+                    iconOn = Icons.Filled.BluetoothConnected, iconOff = Icons.Filled.BluetoothDisabled,
+                )
+                StatusLight(
+                    "Right Joy-Con", connection.rightSeen, onColor = jc.right,
+                    iconOn = Icons.Filled.BluetoothConnected, iconOff = Icons.Filled.BluetoothDisabled,
+                )
                 StatusLight(
                     "Root",
                     rootGranted,
+                    iconOn = Icons.Filled.Security,
                     detail = when (rootGranted) {
                         null -> "checking…"
                         true -> if (rootRunning) "granted · root merge running" else "granted · merge stopped"
-                        false -> "denied or not available: see Root in the menu"
+                        false -> "denied or unavailable: see Connection > Root"
                     },
                 )
                 StatusLight(
                     "Shizuku",
                     shizukuRunning,
+                    iconOn = Icons.Filled.Adb,
                     detail = if (shizukuState == ShizukuState.READY) "ready" else shizukuState.name.lowercase().replace('_', ' '),
                 )
-                StatusLight("Merge active ($engine)", mergeActive)
+                StatusLight(
+                    "Merge active (${engine.label.lowercase()})", mergeActive,
+                    detail = if (mergeActive) "as ${ControllerProfile.from(config.profile).label}" else null,
+                    iconOn = Icons.Filled.SportsEsports, iconOff = Icons.Filled.SportsEsports,
+                )
             }
         }
 
@@ -155,12 +175,12 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Left: which engine. Tap to switch.
-                OutlinedButton(onClick = {
+                AppOutlinedButton(onClick = {
                     AppPrefs.setEngine(if (engine == Engine.ROOT) Engine.SHIZUKU else Engine.ROOT)
                     engineMessage = null
                 }) { Text(engine.label, fontWeight = FontWeight.Bold) }
 
-                Button(
+                AppButton(
                     modifier = Modifier.weight(1f),
                     onClick = {
                         scope.launch {
@@ -203,27 +223,22 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Mapping", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Button(onClick = { wizardOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                ProfilePicker(
+                    selected = ControllerProfile.from(config.profile),
+                    onPick = { applyConfig(config.copy(profile = it.id)) },
+                )
+                AppButton(onClick = { wizardOpen = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Guided setup: press each control")
                 }
-                OutlinedButton(
-                    onClick = { applyConfig(config.copy(axisLayout = if (config.axisLayout == "LINUX") "ANDROID" else "LINUX")) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        if (config.axisLayout == "LINUX") "Axis layout: Linux (right stick on RX/RY). Tap for Android"
-                        else "Axis layout: Android (right stick on Z/RZ). Tap for Linux",
-                    )
-                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
+                    AppOutlinedButton(onClick = {
                         scope.launch {
                             // Root mode: codes come from the running root merge. Shizuku mode: from the bridge.
                             val json = if (engine == Engine.ROOT) RootLauncher.readStatus() ?: "{}" else BridgeClient.scanRawDevices()
                             detected = parseDetected(json)
                         }
                     }) { Text("Detect raw codes") }
-                    OutlinedButton(onClick = {
+                    AppOutlinedButton(onClick = {
                         scope.launch {
                             repo.resetToDefault()
                             val fresh = repo.configFlow.first()
@@ -264,7 +279,7 @@ private fun MappingRow(entry: MappingEntry, onPick: (LogicalOutput) -> Unit) {
             Text("${entry.role} · ${KernelCodeNames.nameFor(entry.rawType, entry.rawCode)}")
         }
         Column {
-            Button(onClick = { expanded = true }) { Text(entry.output.label) }
+            AppButton(onClick = { expanded = true }) { Text(entry.output.label) }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 LogicalOutput.values().forEach { output ->
                     DropdownMenuItem(text = { Text(output.label) }, onClick = {
@@ -285,7 +300,7 @@ private fun DetectedRow(d: DetectedCode, onPick: (LogicalOutput) -> Unit) {
             Text("${d.role} · ${d.name}")
         }
         Column {
-            Button(onClick = { expanded = true }) { Text("Assign") }
+            AppButton(onClick = { expanded = true }) { Text("Assign") }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 LogicalOutput.values().forEach { output ->
                     DropdownMenuItem(text = { Text(output.label) }, onClick = {
@@ -295,6 +310,38 @@ private fun DetectedRow(d: DetectedCode, onPick: (LogicalOutput) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Drop-down for the controller translation profile (Xbox / PS4 / PS5 / Emulator), with what each one does. */
+@Composable
+private fun ProfilePicker(selected: ControllerProfile, onPick: (ControllerProfile) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Controller profile", style = MaterialTheme.typography.labelLarge)
+        Box {
+            AppOutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(selected.label, modifier = Modifier.weight(1f))
+                Icon(Icons.Filled.ArrowDropDown, contentDescription = "Choose profile")
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                ControllerProfile.values().forEach { p ->
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(p.label, fontWeight = FontWeight.SemiBold)
+                                Text(p.description, style = MaterialTheme.typography.bodySmall)
+                            }
+                        },
+                        onClick = {
+                            open = false
+                            onPick(p)
+                        },
+                    )
+                }
+            }
+        }
+        Text(selected.description, style = MaterialTheme.typography.bodySmall)
     }
 }
 
