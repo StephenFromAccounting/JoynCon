@@ -35,6 +35,7 @@ import com.eastonseidel.joyncon.model.MappingEntry
 import com.eastonseidel.joyncon.model.RawCodeType
 import com.eastonseidel.joyncon.model.RemapConfig
 import com.eastonseidel.joyncon.root.RootLauncher
+import com.eastonseidel.joyncon.ui.theme.LocalJoyConColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import org.json.JSONObject
@@ -195,33 +196,37 @@ fun ControlWizard(current: RemapConfig, onSave: (RemapConfig) -> Unit, onCancel:
 /** Simple picture of the two Joy-Cons with the control for the current step highlighted. */
 @Composable
 private fun JoyConDiagram(activeSide: JoyConRole, activeSpot: String) {
+    val jc = LocalJoyConColors.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ControllerHalf(
             title = "LEFT Joy-Con",
             spots = listOf("ZL" to "ZL (back trigger)", "L" to "L (shoulder)", "MINUS" to "−", "LSTICK" to "Stick / L3", "DPAD" to "▲ ▼ ◀ ▶", "CAPTURE" to "■ Capture"),
             active = activeSpot.takeIf { activeSide == JoyConRole.LEFT },
+            body = jc.left,
             modifier = Modifier.weight(1f),
         )
         ControllerHalf(
             title = "RIGHT Joy-Con",
             spots = listOf("ZR" to "ZR (back trigger)", "R" to "R (shoulder)", "PLUS" to "+", "FACE" to "X  A  B  Y", "RSTICK" to "Stick / R3", "HOME" to "⌂ Home"),
             active = activeSpot.takeIf { activeSide == JoyConRole.RIGHT },
+            body = jc.right,
             modifier = Modifier.weight(1f),
         )
     }
 }
 
 @Composable
-private fun ControllerHalf(title: String, spots: List<Pair<String, String>>, active: String?, modifier: Modifier) {
+private fun ControllerHalf(title: String, spots: List<Pair<String, String>>, active: String?, body: Color, modifier: Modifier) {
+    // Each half is drawn in its Joy-Con colour; the control for the current step is highlighted.
     Column(
         modifier
             .clip(RoundedCornerShape(28.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(body)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White)
         spots.forEach { (id, label) ->
             val on = id == active
             Text(
@@ -229,10 +234,10 @@ private fun ControllerHalf(title: String, spots: List<Pair<String, String>>, act
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (on) Color(0xFF00E5A0) else Color.Transparent)
+                    .background(if (on) Color(0xFF1E1E1E) else Color.Transparent)
                     .padding(vertical = 6.dp),
                 textAlign = TextAlign.Center,
-                color = if (on) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Color.White,
                 fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
             )
         }

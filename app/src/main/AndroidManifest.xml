@@ -9,6 +9,8 @@
     <!-- Android 11+ package visibility: lets ShizukuHelper.isInstalled() see the Shizuku app. -->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
+        <!-- Lets the Root screen's "Open Magisk" button find the Magisk app. -->
+        <package android:name="com.topjohnwu.magisk" />
     </queries>
 
     <application

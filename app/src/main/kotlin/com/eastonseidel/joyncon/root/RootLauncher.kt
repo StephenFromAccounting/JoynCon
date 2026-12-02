@@ -4,7 +4,6 @@ import android.content.Context
 import com.eastonseidel.joyncon.data.MappingJson
 import com.eastonseidel.joyncon.data.RemapRepository
 import java.io.File
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -46,14 +45,9 @@ object RootLauncher {
     private fun stopCommand() =
         "if [ -f ${RootMain.PID_FILE} ]; then kill \$(cat ${RootMain.PID_FILE}) 2>/dev/null; rm -f ${RootMain.PID_FILE}; sleep 1; fi"
 
-    private fun su(cmd: String): String = runCatching {
-        val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().readText()
-        if (!p.waitFor(30, TimeUnit.SECONDS)) {
-            p.destroy()
-            "su timed out"
-        } else {
-            out.ifBlank { "exit code ${p.exitValue()}" }
-        }
-    }.getOrElse { "su failed: ${it.message}" }
+    const val ROOT_DENIED =
+        "Root permission denied. Open Magisk > Superuser > JoynCon, switch it ON, then try again."
+
+    /** Runs through the shared long-lived su shell, so Magisk asks once per app session at most. */
+    private fun su(cmd: String): String = RootShell.exec(cmd)?.ifBlank { "(no output)" } ?: ROOT_DENIED
 }

@@ -1,37 +1,58 @@
 package com.eastonseidel.joyncon
 
 import android.Manifest
-import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.eastonseidel.joyncon.data.AppPrefs
+import com.eastonseidel.joyncon.data.AppTheme
 import com.eastonseidel.joyncon.service.ConnectionState
-import com.eastonseidel.joyncon.service.MergeForegroundService
 import com.eastonseidel.joyncon.shizuku.ShizukuHelper
-import com.eastonseidel.joyncon.ui.RemapScreen
-import com.eastonseidel.joyncon.ui.SetupScreen
-import com.eastonseidel.joyncon.ui.StatusScreen
+import com.eastonseidel.joyncon.ui.BridgeScreen
+import com.eastonseidel.joyncon.ui.ConsoleScreen
+import com.eastonseidel.joyncon.ui.DeviceScreen
+import com.eastonseidel.joyncon.ui.MappingsScreen
+import com.eastonseidel.joyncon.ui.RootScreen
+import com.eastonseidel.joyncon.ui.ShizukuScreen
 import com.eastonseidel.joyncon.ui.theme.JoynConTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -47,14 +68,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             JoynConTheme {
-                JoynConApp(
-                    onStartService = {
-                        startForegroundService(Intent(this, MergeForegroundService::class.java))
-                    },
-                    onStopService = {
-                        stopService(Intent(this, MergeForegroundService::class.java))
-                    },
-                )
+                AppShell()
             }
         }
     }
@@ -67,59 +81,91 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private sealed class Dest(val route: String, val label: String) {
-    object Status : Dest("status", "Status")
-    object Remap : Dest("remap", "Remap")
-    object Setup : Dest("setup", "Setup")
+/** Menu entries, in drawer order. Mappings is the home screen. */
+private enum class Screen(val title: String) {
+    MAPPINGS("Mapping"),
+    ROOT("Root"),
+    SHIZUKU("Shizuku"),
+    BRIDGE("Bridge"),
+    DEVICES("Device identifier"),
+    CONSOLE("Verbose console"),
 }
 
-private val destinations = listOf(Dest.Status, Dest.Remap, Dest.Setup)
-
 @Composable
-private fun JoynConApp(onStartService: () -> Unit, onStopService: () -> Unit) {
-    val navController: NavHostController = rememberNavController()
+private fun AppShell() {
+    // rememberSaveable keeps the current screen across rotation; theme changes never recreate the
+    // activity (they only recolour), so nothing on screen is lost when switching themes.
+    var screen by rememberSaveable { mutableStateOf(Screen.MAPPINGS) }
+    var immersive by remember { mutableStateOf(false) }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val theme by AppPrefs.theme.collectAsState()
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                val backStackEntry by navController.currentBackStackEntryAsState()
-                val currentRoute = backStackEntry?.destination?.route
-                destinations.forEach { dest ->
-                    NavigationBarItem(
-                        selected = currentRoute == dest.route,
+    BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
+    BackHandler(enabled = !drawerState.isOpen && !immersive && screen != Screen.MAPPINGS) { screen = Screen.MAPPINGS }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = !immersive,
+        drawerContent = {
+            ModalDrawerSheet {
+                Text(
+                    "JoynCon",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 28.dp, top = 24.dp, bottom = 16.dp),
+                )
+                Screen.values().forEach { s ->
+                    NavigationDrawerItem(
+                        label = { Text(s.title) },
+                        selected = screen == s,
                         onClick = {
-                            navController.navigate(dest.route) {
-                                popUpTo(navController.graph.startDestinationId) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
+                            screen = s
+                            scope.launch { drawerState.close() }
                         },
-                        icon = {
-                            Icon(
-                                when (dest) {
-                                    Dest.Status -> Icons.Filled.Info
-                                    Dest.Remap -> Icons.Filled.Build
-                                    Dest.Setup -> Icons.Filled.Settings
-                                },
-                                contentDescription = dest.label,
-                            )
-                        },
-                        label = { Text(dest.label) },
+                        modifier = Modifier.padding(horizontal = 12.dp),
                     )
                 }
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                Text(
+                    "Theme",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(start = 28.dp, bottom = 8.dp),
+                )
+                AppTheme.values().forEach { t ->
+                    NavigationDrawerItem(
+                        label = { Text(t.label) },
+                        selected = theme == t,
+                        onClick = { AppPrefs.setTheme(t) },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
             }
         },
-    ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = Dest.Status.route,
-            modifier = Modifier.padding(padding),
-        ) {
-            composable(Dest.Status.route) {
-                StatusScreen(onStartService = onStartService, onStopService = onStopService)
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().systemBarsPadding()) {
+                if (!immersive) {
+                    // Transparent top bar: just the menu button and the screen name.
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            Icon(Icons.Filled.Menu, contentDescription = "Menu")
+                        }
+                        Text(screen.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Box(Modifier.fillMaxSize()) {
+                    when (screen) {
+                        Screen.MAPPINGS -> MappingsScreen(onImmersiveChange = { immersive = it })
+                        Screen.ROOT -> RootScreen()
+                        Screen.SHIZUKU -> ShizukuScreen()
+                        Screen.BRIDGE -> BridgeScreen()
+                        Screen.DEVICES -> DeviceScreen()
+                        Screen.CONSOLE -> ConsoleScreen()
+                    }
+                }
             }
-            composable(Dest.Remap.route) { RemapScreen() }
-            composable(Dest.Setup.route) { SetupScreen() }
         }
     }
 }
