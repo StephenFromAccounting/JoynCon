@@ -28,7 +28,7 @@ object KernelCodeNames {
      */
     private val friendlyKeys = mapOf(
         0x130 to "B", 0x131 to "A", 0x133 to "X", 0x134 to "Y",
-        0x135 to "CAPTURE", 0x136 to "L", 0x137 to "R", 0x138 to "ZL", 0x139 to "ZR",
+        0x135 to "CAPTURE", 0x136 to "L (bumper)", 0x137 to "R (bumper)", 0x138 to "ZL (left trigger)", 0x139 to "ZR (right trigger)",
         0x13a to "SELECT", 0x13b to "START", 0x13c to "HOME",
         0x13d to "LEFT STICK CLICK", 0x13e to "RIGHT STICK CLICK",
         0x220 to "D-PAD UP", 0x221 to "D-PAD DOWN", 0x222 to "D-PAD LEFT", 0x223 to "D-PAD RIGHT",

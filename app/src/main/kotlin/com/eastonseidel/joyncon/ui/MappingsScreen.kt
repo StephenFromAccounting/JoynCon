@@ -1,7 +1,6 @@
 package com.eastonseidel.joyncon.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,7 +16,6 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BluetoothDisabled
 import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -43,10 +41,13 @@ import com.eastonseidel.joyncon.data.AppPrefs
 import com.eastonseidel.joyncon.data.Engine
 import com.eastonseidel.joyncon.data.MappingJson
 import com.eastonseidel.joyncon.data.RemapRepository
+import com.eastonseidel.joyncon.joycon.DefaultMapping
 import com.eastonseidel.joyncon.model.ControllerProfile
+import com.eastonseidel.joyncon.model.OutputSlot
+import com.eastonseidel.joyncon.model.OutputSlots
+import com.eastonseidel.joyncon.model.SlotKind
 import com.eastonseidel.joyncon.model.JoyConRole
 import com.eastonseidel.joyncon.model.KernelCodeNames
-import com.eastonseidel.joyncon.model.LogicalOutput
 import com.eastonseidel.joyncon.model.MappingEntry
 import com.eastonseidel.joyncon.model.RawCodeType
 import com.eastonseidel.joyncon.model.RemapConfig
@@ -54,7 +55,6 @@ import com.eastonseidel.joyncon.root.RootLauncher
 import com.eastonseidel.joyncon.service.ConnectionState
 import com.eastonseidel.joyncon.shizuku.BridgeClient
 import com.eastonseidel.joyncon.ui.theme.LocalJoyConColors
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -193,22 +193,13 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
                     selected = ControllerProfile.from(config.profile),
                     onPick = { applyConfig(config.copy(profile = it.id)) },
                 )
-                Row(
-                    Modifier.fillMaxWidth().clickable { applyConfig(config.copy(guideOnCapture = !config.guideOnCapture)) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = config.guideOnCapture,
-                        onCheckedChange = { applyConfig(config.copy(guideOnCapture = it)) },
+                val profile = ControllerProfile.from(config.profile)
+                if (profile.hasGuide) {
+                    GuidePicker(
+                        profile = profile,
+                        fromCapture = config.guideFromCapture(),
+                        onPick = { applyConfig(config.withGuideFromCapture(it)) },
                     )
-                    Column(Modifier.weight(1f)) {
-                        Text("Capture (screenshot) button = Steam / Guide")
-                        Text(
-                            if (config.guideOnCapture) "Capture is Guide; Home takes Capture's place."
-                            else "Off: Home is Guide.",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
                 }
                 Text(
                     "Sticks are fixed: left stick = left stick, right stick = right stick.",
@@ -225,83 +216,119 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
                             detected = parseDetected(json)
                         }
                     }) { Text("Detect raw codes") }
-                    AppOutlinedButton(onClick = {
-                        scope.launch {
-                            repo.resetToDefault()
-                            val fresh = repo.configFlow.first()
-                            RootLauncher.pushMapping(context, fresh)
-                            BridgeClient.updateMapping(MappingJson.encode(fresh))
-                        }
-                    }) { Text("Reset to default") }
+                    // Buttons only: the chosen profile and Guide choices stay.
+                    AppOutlinedButton(onClick = { applyConfig(config.copy(entries = DefaultMapping.entries)) }) { Text("Reset buttons") }
                 }
-                Text(
-                    "Or tap any entry below to change what it does.",
-                    style = MaterialTheme.typography.bodySmall,
+            }
+        }
+
+        item { HorizontalDivider() }
+        item { Text("Buttons", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+
+        if (!mergeActive) {
+            // Changing the mapping needs the merged controller, so the list is blanked until the merge is on.
+            item {
+                SectionCard("Merge not active") {
+                    Text("Connect the Joy-Cons (Connect above) to see and change the button mapping.")
+                }
+            }
+        } else {
+            val profile = ControllerProfile.from(config.profile)
+            val shown = MappingJson.shownButtons(config)
+            val inputs = joyConInputs(detected)
+            items(OutputSlots.all.filter { it.visibleFor(profile) }) { slot ->
+                SlotRow(
+                    slot = slot,
+                    profile = profile,
+                    shown = shown,
+                    inputs = inputs,
+                    fromCapture = config.guideFromCapture(),
+                    onAssign = { role, code -> applyConfig(MappingJson.fromShown(config, OutputSlots.assign(shown, slot, role, code))) },
+                    onGuide = { applyConfig(config.withGuideFromCapture(it)) },
                 )
             }
         }
-
-        // Stick entries are never shown: the sticks are fixed (see MappingJson.FIXED_STICKS).
-        items(config.entries.filterNot { it.output in MappingJson.STICK_OUTPUTS || it.rawType == RawCodeType.ABS }) { entry ->
-            MappingRow(entry) { newOutput -> applyConfig(config.with(entry.copy(output = newOutput))) }
-        }
-
-        val unmapped = detected.filter { d ->
-            d.type == RawCodeType.KEY && config.entries.none { it.role == d.role && it.rawType == d.type && it.rawCode == d.code }
-        }
-        if (unmapped.isNotEmpty()) {
-            item { HorizontalDivider() }
-            item { Text("Detected but not yet mapped", style = MaterialTheme.typography.titleSmall) }
-            items(unmapped) { d ->
-                DetectedRow(d) { output -> applyConfig(config.with(MappingEntry(d.role, d.type, d.code, output))) }
-            }
-        }
     }
 }
 
+private data class JoyConInput(val role: JoyConRole, val code: Int) {
+    val label: String get() = (if (role == JoyConRole.LEFT) "Left · " else "Right · ") + KernelCodeNames.friendly(RawCodeType.KEY, code)
+}
+
+/** Every Joy-Con button the app knows about (default layout + anything found with Detect raw codes). */
+private fun joyConInputs(detected: List<DetectedCode>): List<JoyConInput> =
+    (DefaultMapping.entries.filter { it.rawType == RawCodeType.KEY }.map { JoyConInput(it.role, it.rawCode) } +
+        detected.filter { it.type == RawCodeType.KEY }.map { JoyConInput(it.role, it.code) }).distinct()
+
+/** One numbered row: the controller button on the left, the Joy-Con button that presses it on the right. */
 @Composable
-private fun MappingRow(entry: MappingEntry, onPick: (LogicalOutput) -> Unit) {
+private fun SlotRow(
+    slot: OutputSlot,
+    profile: ControllerProfile,
+    shown: List<MappingEntry>,
+    inputs: List<JoyConInput>,
+    fromCapture: Boolean,
+    onAssign: (JoyConRole, Int) -> Unit,
+    onGuide: (Boolean) -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("${entry.role} · ${KernelCodeNames.friendly(entry.rawType, entry.rawCode)}")
-        }
-        Column {
-            AppButton(onClick = { expanded = true }) { Text(entry.output.label) }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                LogicalOutput.values().filterNot { it in MappingJson.STICK_OUTPUTS }.forEach { output ->
-                    DropdownMenuItem(text = { Text(output.label) }, onClick = {
-                        expanded = false
-                        onPick(output)
-                    })
+        Text("${slot.number}. ${slot.label(profile)}", modifier = Modifier.weight(1f))
+        when (slot.kind) {
+            SlotKind.STICK -> Text(
+                if (slot.number <= 18) "Left stick (fixed)" else "Right stick (fixed)",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            SlotKind.GUIDE -> Box {
+                AppButton(onClick = { expanded = true }) { Text(if (fromCapture) "Left · CAPTURE" else "Right · HOME") }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    DropdownMenuItem(text = { Text("Right · HOME") }, onClick = { expanded = false; onGuide(false) })
+                    DropdownMenuItem(text = { Text("Left · CAPTURE") }, onClick = { expanded = false; onGuide(true) })
+                }
+            }
+            else -> Box {
+                val current = shown.firstOrNull { it.output in slot.outputs }
+                AppButton(onClick = { expanded = true }) {
+                    Text(current?.let { JoyConInput(it.role, it.rawCode).label } ?: "Not set")
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    inputs.forEach { input ->
+                        DropdownMenuItem(text = { Text(input.label) }, onClick = {
+                            expanded = false
+                            onAssign(input.role, input.code)
+                        })
+                    }
                 }
             }
         }
     }
 }
 
+/** Which Joy-Con button is this controller's Guide button (Xbox / PS / Home). Saved separately for each profile. */
 @Composable
-private fun DetectedRow(d: DetectedCode, onPick: (LogicalOutput) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("${d.role} · ${KernelCodeNames.friendly(d.type, d.code)}")
-        }
-        Column {
-            AppButton(onClick = { expanded = true }) { Text("Assign") }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                LogicalOutput.values().filterNot { it in MappingJson.STICK_OUTPUTS }.forEach { output ->
-                    DropdownMenuItem(text = { Text(output.label) }, onClick = {
-                        expanded = false
-                        onPick(output)
-                    })
-                }
+private fun GuidePicker(profile: ControllerProfile, fromCapture: Boolean, onPick: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("${profile.guideName} (Guide)", style = MaterialTheme.typography.labelLarge)
+        Box {
+            AppOutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (fromCapture) "Capture (screenshot) button" else "Home button", modifier = Modifier.weight(1f))
+                Icon(Icons.Filled.ArrowDropDown, contentDescription = "Choose Guide button")
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(text = { Text("Home button") }, onClick = { open = false; onPick(false) })
+                DropdownMenuItem(text = { Text("Capture (screenshot) button") }, onClick = { open = false; onPick(true) })
             }
         }
+        Text(
+            if (fromCapture) "Capture is the ${profile.guideName}; Home takes Capture's place. Saved for this profile."
+            else "Home is the ${profile.guideName}. Saved for this profile.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 
-/** Drop-down for the controller translation profile (Xbox / PS4 / PS5 / Emulator), with what each one does. */
+/** Drop-down for the controller translation profile, with what each one does. */
 @Composable
 private fun ProfilePicker(selected: ControllerProfile, onPick: (ControllerProfile) -> Unit) {
     var open by remember { mutableStateOf(false) }
@@ -313,10 +340,12 @@ private fun ProfilePicker(selected: ControllerProfile, onPick: (ControllerProfil
                 Icon(Icons.Filled.ArrowDropDown, contentDescription = "Choose profile")
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                ControllerProfile.values().forEach { p ->
+                ControllerProfile.values().forEachIndexed { i, p ->
+                    // A full blank line between profiles so the list isn't crowded.
+                    if (i > 0) HorizontalDivider(Modifier.padding(vertical = 10.dp))
                     DropdownMenuItem(
                         text = {
-                            Column {
+                            Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(p.label, fontWeight = FontWeight.SemiBold)
                                 Text(p.description, style = MaterialTheme.typography.bodySmall)
                             }

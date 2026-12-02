@@ -15,6 +15,11 @@ enum class AppTheme(val label: String) {
     STEAM("Steam"),
     XBOX_ONE("Xbox One"),
     XBOX_360("Xbox 360"),
+    PS1("PlayStation (PS1)"),
+    PS2("PlayStation 2"),
+    PS3("PlayStation 3"),
+    PS4("PlayStation 4"),
+    PS5("PlayStation 5"),
 }
 
 /** Light or dark version of the chosen theme. */

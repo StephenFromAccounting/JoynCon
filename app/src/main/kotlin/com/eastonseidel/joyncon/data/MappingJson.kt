@@ -3,6 +3,7 @@ package com.eastonseidel.joyncon.data
 import com.eastonseidel.joyncon.model.JoyConRole
 import com.eastonseidel.joyncon.model.LogicalOutput
 import com.eastonseidel.joyncon.model.MappingEntry
+import com.eastonseidel.joyncon.model.OutputSlots
 import com.eastonseidel.joyncon.model.RawCodeType
 import com.eastonseidel.joyncon.model.RemapConfig
 import com.eastonseidel.joyncon.model.StickCalibration
@@ -26,23 +27,22 @@ object MappingJson {
 
     /**
      * What the engine actually gets: any stick mapping in the saved config (including a swapped
-     * left/right) is thrown away and replaced by [FIXED_STICKS]; then, if [RemapConfig.guideOnCapture]
-     * is ticked, Home and Capture swap so Capture is the Steam / Guide button.
+     * left/right) is thrown away and replaced by [FIXED_STICKS]; then, if the current profile takes
+     * Guide from Capture, Home and Capture swap.
      */
-    fun effectiveEntries(config: RemapConfig): List<MappingEntry> {
+    fun effectiveEntries(config: RemapConfig): List<MappingEntry> = shownButtons(config) + FIXED_STICKS
+
+    /** Button entries as the user sees them (sticks removed, Guide swap applied). */
+    fun shownButtons(config: RemapConfig): List<MappingEntry> {
         val buttons = config.entries.filterNot { e ->
             e.output in STICK_OUTPUTS || FIXED_STICKS.any { it.role == e.role && it.rawType == e.rawType && it.rawCode == e.rawCode }
         }
-        val all = buttons + FIXED_STICKS
-        if (!config.guideOnCapture) return all
-        return all.map {
-            when (it.output) {
-                LogicalOutput.BUTTON_HOME -> it.copy(output = LogicalOutput.BUTTON_CAPTURE)
-                LogicalOutput.BUTTON_CAPTURE -> it.copy(output = LogicalOutput.BUTTON_HOME)
-                else -> it
-            }
-        }
+        return if (config.guideFromCapture()) OutputSlots.swapGuide(buttons) else buttons
     }
+
+    /** Saves edits made on [shownButtons] back into the config (undoes the Guide swap, keeps sticks fixed). */
+    fun fromShown(config: RemapConfig, shown: List<MappingEntry>): RemapConfig =
+        config.copy(entries = (if (config.guideFromCapture()) OutputSlots.swapGuide(shown) else shown) + FIXED_STICKS)
 
     fun encode(config: RemapConfig): String {
         val entries = JSONArray()

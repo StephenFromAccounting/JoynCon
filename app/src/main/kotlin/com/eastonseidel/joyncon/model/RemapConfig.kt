@@ -24,11 +24,20 @@ data class RemapConfig(
     val rightStickCalibration: StickCalibration = StickCalibration(),
     /** "ANDROID" = right stick on ABS_Z/RZ, triggers on BRAKE/GAS (what Android/Steam Link expect). "LINUX" = old layout. */
     val axisLayout: String = "ANDROID",
-    /** Controller translation profile: "EMULATOR", "XBOX", "PS4" or "PS5" (see ControllerProfile). */
+    /** Controller translation profile id (see ControllerProfile). */
     val profile: String = "EMULATOR",
-    /** When true, Capture (screenshot) is the Steam / Guide button and Home takes Capture's place. */
+    /** Old single setting (root6): Capture is Guide. Used as the default for profiles without their own choice. */
     val guideOnCapture: Boolean = false,
+    /** Per profile id: "HOME" or "CAPTURE" — which Joy-Con button is that controller's Guide (Xbox / PS / Home) button. */
+    val guideSource: Map<String, String> = emptyMap(),
 ) {
+    /** True when, for [profileId], Capture is Guide and Home takes Capture's place. */
+    fun guideFromCapture(profileId: String = profile): Boolean =
+        guideSource[profileId]?.let { it == "CAPTURE" } ?: guideOnCapture
+
+    fun withGuideFromCapture(onCapture: Boolean, profileId: String = profile): RemapConfig =
+        copy(guideSource = guideSource + (profileId to if (onCapture) "CAPTURE" else "HOME"))
+
     fun outputFor(role: JoyConRole, type: RawCodeType, code: Int): LogicalOutput =
         entries.firstOrNull { it.role == role && it.rawType == type && it.rawCode == code }?.output
             ?: LogicalOutput.UNMAPPED

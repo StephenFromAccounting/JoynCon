@@ -15,13 +15,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Adb
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BluetoothDisabled
-import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,7 +27,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,6 +36,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.eastonseidel.joyncon.data.AppPrefs
 import com.eastonseidel.joyncon.data.Engine
+import com.eastonseidel.joyncon.data.RemapRepository
+import com.eastonseidel.joyncon.model.ControllerProfile
+import com.eastonseidel.joyncon.model.RemapConfig
 import com.eastonseidel.joyncon.joycon.JoyConIds
 import com.eastonseidel.joyncon.root.RootLauncher
 import com.eastonseidel.joyncon.root.RootState
@@ -53,46 +52,57 @@ import org.json.JSONObject
 
 private const val MAGISK_PACKAGE = "com.topjohnwu.magisk"
 
-private enum class ConnTab(val label: String) { IDENTIFIER("Identifier"), ROOT("Root"), WIRELESS("Wireless ADB") }
-
-/** Identifier / Root / Wireless ADB (via Shizuku) accessibility bridge, as tappable tabs. */
+/** Connection: what the merged controller is pretending to be, the Joy-Cons, and every game controller Android sees. */
 @Composable
 fun ConnectionScreen() {
-    var tab by rememberSaveable { mutableStateOf(ConnTab.IDENTIFIER) }
-    Column(Modifier.fillMaxSize()) {
-        TabRow(
-            selectedTabIndex = tab.ordinal,
-            containerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onBackground,
-        ) {
-            ConnTab.values().forEach { t ->
-                Tab(
-                    selected = tab == t,
-                    onClick = { tab = t },
-                    text = { Text(t.label, maxLines = 1) },
-                    icon = {
-                        Icon(
-                            when (t) {
-                                ConnTab.IDENTIFIER -> Icons.Filled.Gamepad
-                                ConnTab.ROOT -> Icons.Filled.Security
-                                ConnTab.WIRELESS -> Icons.Filled.Adb
-                            },
-                            contentDescription = null,
-                        )
-                    },
-                )
-            }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SpoofCard()
+        IdentifierTab()
+    }
+}
+
+/** Setup: Wireless ADB (via Shizuku) accessibility bridge, with Root at the bottom. */
+@Composable
+fun SetupScreen() {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        WirelessAdbTab()
+        Text("Root", style = MaterialTheme.typography.titleLarge)
+        RootTab()
+    }
+}
+
+/** "Spoof profile": the exact device identity the virtual gamepad reports for the chosen profile. */
+@Composable
+private fun SpoofCard() {
+    val context = LocalContext.current
+    val repo = remember { RemapRepository(context.applicationContext) }
+    val config by repo.configFlow.collectAsState(initial = RemapConfig())
+    val status = rememberEngineStatus()
+    val profile = ControllerProfile.from(config.profile)
+    val id = profile.identity
+    SectionCard("Spoof profile") {
+        Text(profile.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        SelectionContainer {
+            Text(
+                "Name:    ${id.deviceName}\n" +
+                    "IDs:     ${id.ids}  (vendor 0x${String.format("%04x", id.vendorId)}, product 0x${String.format("%04x", id.productId)})\n" +
+                    "Version: 0x${String.format("%04x", id.version)}\n" +
+                    "Bus:     ${id.bus}\n" +
+                    "Layout:  ${id.layoutFile}",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+            )
         }
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            when (tab) {
-                ConnTab.IDENTIFIER -> IdentifierTab()
-                ConnTab.ROOT -> RootTab()
-                ConnTab.WIRELESS -> WirelessAdbTab()
-            }
-        }
+        Text(
+            if (status.mergeActive) "Active now: this is the controller games see." else "Used the next time the merge starts.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

@@ -119,9 +119,16 @@ std::atomic<bool> g_supervisor_running{false};
 //   DINPUT    046d:c216   -> Vendor_046d_Product_c216.kl (Logitech Dual Action, the classic DirectInput pad):
 //                            joystick buttons 0x120-0x12b, right stick Z/RZ, triggers are buttons only,
 //                            no Guide button exists, Select (0x128) is Android BACK
+//   SWITCHPRO 057e:2009   -> Vendor_057e_Product_2009.kl : face codes read by position (0x133 = Y, 0x134 = X),
+//                            right stick RX/RY, triggers are buttons only (0x138/0x139),
+//                            BTN_Z (0x135, Capture on a real pad) = BUTTON_MODE, BTN_MODE (0x13c) = Android HOME
+//   WIIU      057e:0330   -> no AOSP layout file, so Generic.kl: Android layout (right stick Z/RZ), digital triggers
+//   DS3       054c:0268 v0x8111 -> Vendor_054c_Product_0268_Version_8111.kl : same codes as PS4
 // Home always goes out as BTN_MODE, which every one of those layouts maps to BUTTON_MODE (Guide / Steam / PS).
-enum Profile { P_EMULATOR = 0, P_XBOX = 1, P_PS4 = 2, P_PS5 = 3, P_LINUX = 4, P_XBOXONE = 5, P_DINPUT = 6 };
-enum Layout { L_ANDROID = 0, L_LINUX = 1, L_SONYRAW = 2, L_DINPUT = 3 };
+enum Profile { P_EMULATOR = 0, P_XBOX = 1, P_PS4 = 2, P_PS5 = 3, P_LINUX = 4, P_XBOXONE = 5, P_DINPUT = 6,
+               P_SWITCHPRO = 7, P_WIIU = 8, P_DS3 = 9 };
+// L_NINTENDO: right stick RX/RY, digital triggers. L_ANDROID_DIGITAL: right stick Z/RZ, digital triggers.
+enum Layout { L_ANDROID = 0, L_LINUX = 1, L_SONYRAW = 2, L_DINPUT = 3, L_NINTENDO = 4, L_ANDROID_DIGITAL = 5 };
 
 // Guided-setup capture lock: while set, presses are still recorded for the configurator but nothing is sent
 // to the virtual gamepad, so B (= Android Back) / Home can't throw the user out of the app mid-mapping.
@@ -139,6 +146,9 @@ int profile_from_name(const std::string &n, const std::string &legacyLayout) {
     if (n == "PS5") return P_PS5;
     if (n == "XBOXONE") return P_XBOXONE;
     if (n == "DINPUT") return P_DINPUT;
+    if (n == "SWITCHPRO") return P_SWITCHPRO;
+    if (n == "WIIU") return P_WIIU;
+    if (n == "DS3") return P_DS3;
     if (n == "EMULATOR") return P_EMULATOR;
     return legacyLayout == "LINUX" ? P_LINUX : P_EMULATOR;
 }
@@ -151,14 +161,19 @@ const char *profile_label(int p) {
         case P_LINUX: return "LINUX";
         case P_XBOXONE: return "XBOXONE";
         case P_DINPUT: return "DINPUT";
+        case P_SWITCHPRO: return "SWITCHPRO";
+        case P_WIIU: return "WIIU";
+        case P_DS3: return "DS3";
         default: return "EMULATOR";
     }
 }
 
 Layout layout_for(int profile, bool fallback) {
     switch (profile) {
-        case P_XBOX: case P_XBOXONE: case P_PS4: case P_LINUX: return L_LINUX;
+        case P_XBOX: case P_XBOXONE: case P_PS4: case P_DS3: case P_LINUX: return L_LINUX;
         case P_DINPUT: return L_DINPUT;
+        case P_SWITCHPRO: return L_NINTENDO;
+        case P_WIIU: return L_ANDROID_DIGITAL;
         case P_PS5: return fallback ? L_SONYRAW : L_LINUX;
         default: return L_ANDROID;
     }
@@ -187,6 +202,13 @@ int translate_key(int stdCode) {
             default: return stdCode;
         }
     }
+    if (p == P_SWITCHPRO) {
+        switch (stdCode) { // Vendor_057e_Product_2009.kl
+            case BTN_MODE: return BTN_Z;  // our Guide -> 0x135 -> BUTTON_MODE
+            case BTN_Z: return BTN_MODE;  // our Share/Misc -> 0x13c -> Android HOME (what a real Pro's Home does)
+            default: return stdCode;
+        }
+    }
     if (p == P_PS5 && fb) {
         switch (stdCode) { // Vendor_054c_Product_0ce6_fallback.kl
             case BTN_WEST: return 304;   // square   -> BUTTON_X
@@ -212,24 +234,25 @@ int translate_key(int stdCode) {
 /** Output button -> standard code. PlayStation layouts read X/Y by position (square = X = west). */
 int std_code_for_output(int tableCode) {
     int p = g_cur_profile.load();
-    if (p == P_PS4 || p == P_PS5) {
+    if (p == P_PS4 || p == P_PS5 || p == P_DS3 || p == P_SWITCHPRO) {
         if (tableCode == BTN_NORTH) return BTN_WEST;  // our BUTTON_X -> square
         if (tableCode == BTN_WEST) return BTN_NORTH;  // our BUTTON_Y -> triangle
     }
     return tableCode;
 }
 
-int stick_rx_code() { Layout l = layout_for(g_cur_profile.load(), g_cur_fallback.load()); return l == L_LINUX ? ABS_RX : ABS_Z; }
-int stick_ry_code() { Layout l = layout_for(g_cur_profile.load(), g_cur_fallback.load()); return l == L_LINUX ? ABS_RY : ABS_RZ; }
-/** Trigger axis code, or -1 when the profile has digital triggers only (DirectInput). */
+int stick_rx_code() { Layout l = layout_for(g_cur_profile.load(), g_cur_fallback.load()); return (l == L_LINUX || l == L_NINTENDO) ? ABS_RX : ABS_Z; }
+int stick_ry_code() { Layout l = layout_for(g_cur_profile.load(), g_cur_fallback.load()); return (l == L_LINUX || l == L_NINTENDO) ? ABS_RY : ABS_RZ; }
+bool digital_triggers(Layout l) { return l == L_DINPUT || l == L_NINTENDO || l == L_ANDROID_DIGITAL; }
+/** Trigger axis code, or -1 when the profile has digital triggers only (DirectInput, Switch Pro, Wii U Pro). */
 int trigger_l_code() {
     Layout l = layout_for(g_cur_profile.load(), g_cur_fallback.load());
-    if (l == L_DINPUT) return -1;
+    if (digital_triggers(l)) return -1;
     return l == L_ANDROID ? ABS_BRAKE : (l == L_LINUX ? ABS_Z : ABS_RX);
 }
 int trigger_r_code() {
     Layout l = layout_for(g_cur_profile.load(), g_cur_fallback.load());
-    if (l == L_DINPUT) return -1;
+    if (digital_triggers(l)) return -1;
     return l == L_ANDROID ? ABS_GAS : (l == L_LINUX ? ABS_RZ : ABS_RY);
 }
 
@@ -747,6 +770,18 @@ bool create_uinput_device() {
         case P_PS5:
             usetup.id.bustype = BUS_USB; usetup.id.vendor = 0x054c; usetup.id.product = 0x0ce6; usetup.id.version = 0x8111;
             name = "Sony Interactive Entertainment DualSense Wireless Controller";
+            break;
+        case P_SWITCHPRO:
+            usetup.id.bustype = BUS_USB; usetup.id.vendor = 0x057e; usetup.id.product = 0x2009; usetup.id.version = 0x8111;
+            name = "Nintendo Switch Pro Controller";
+            break;
+        case P_WIIU:
+            usetup.id.bustype = BUS_BLUETOOTH; usetup.id.vendor = 0x057e; usetup.id.product = 0x0330; usetup.id.version = 0x8600;
+            name = "Nintendo Wii Remote Pro Controller";
+            break;
+        case P_DS3:
+            usetup.id.bustype = BUS_USB; usetup.id.vendor = 0x054c; usetup.id.product = 0x0268; usetup.id.version = 0x8111;
+            name = "Sony PLAYSTATION(R)3 Controller";
             break;
         default:
             usetup.id.bustype = BUS_VIRTUAL; usetup.id.vendor = 0x0ee2; usetup.id.product = 0x0001; usetup.id.version = 1;

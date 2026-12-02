@@ -177,6 +177,46 @@ private fun palette(theme: AppTheme, light: Boolean): Palette = when (theme) {
         Color(0xFF2E7D11), Color(0xFFB35C00), Color(0xFF0F1A0A), Color(0xFF172612), Color(0xFF1F3318), Color(0xFF28401F),
         JoyConColors(Color(0xFF8CD43B), Color(0xFFF6C343), Color(0xFF8CD43B), Color(0xFFFF6B6B)),
     )
+    // PS1: light-grey console, the four logo colours (red / yellow / teal / blue), boxy 90s corners.
+    AppTheme.PS1 -> if (light) Palette(
+        Color(0xFFF3C300), Color(0xFF4FC3B5), Color(0xFFD6D6D2), Color(0xFFE6E6E2), Color(0xFFCACAC5), Color(0xFFBDBDB8),
+        JoyConColors(Color(0xFF2E3192), Color(0xFFB0002A), YesLight, NoLight),
+    ) else Palette(
+        Color(0xFF2E3192), Color(0xFFB0002A), Color(0xFF1A1A1C), Color(0xFF242427), Color(0xFF2E2E32), Color(0xFF38383C),
+        JoyConColors(Color(0xFF8C8FFF), Color(0xFFFF5A6E), YesDark, NoDark),
+    )
+    // PS2: black console, deep "PS2 blue", hard square edges.
+    AppTheme.PS2 -> if (light) Palette(
+        Color(0xFF7FB2FF), Color(0xFFB8BCC8), Color(0xFFE4E7EE), Color(0xFFF2F4F8), Color(0xFFD9DDE6), Color(0xFFCDD2DD),
+        JoyConColors(Color(0xFF00439C), Color(0xFF3A3F4B), YesLight, NoLight),
+    ) else Palette(
+        Color(0xFF00439C), Color(0xFF4A4F63), Color(0xFF05070D), Color(0xFF0D1220), Color(0xFF151C30), Color(0xFF1E2740),
+        JoyConColors(Color(0xFF4D8BFF), Color(0xFFA9AFC2), YesDark, NoDark),
+    )
+    // PS3: XMB, piano black with a blue wave (dark) or the silver XMB (light), glossy rounded corners.
+    AppTheme.PS3 -> if (light) Palette(
+        Color(0xFF8EC5FF), Color(0xFFFF9C9C), Color(0xFFE9ECF1), Color(0xFFF7F8FA), Color(0xFFDDE2E9), Color(0xFFD0D6DF),
+        JoyConColors(Color(0xFF1F5FA8), Color(0xFFA8001E), YesLight, NoLight),
+    ) else Palette(
+        Color(0xFF1F5FA8), Color(0xFFA8001E), Color(0xFF07090F), Color(0xFF12151F), Color(0xFF1C2130), Color(0xFF262C3E),
+        JoyConColors(Color(0xFF6FA8FF), Color(0xFFFF5C6C), YesDark, NoDark),
+    )
+    // PS4: PlayStation blue home screen; DualShock 4 cross-blue / circle-red, small corners.
+    AppTheme.PS4 -> if (light) Palette(
+        Color(0xFF7BB7FF), Color(0xFFFF9A9E), Color(0xFFE8EEF7), Color(0xFFF7F9FC), Color(0xFFDCE5F2), Color(0xFFCFDBEC),
+        JoyConColors(Color(0xFF00439C), Color(0xFFB8323A), YesLight, NoLight),
+    ) else Palette(
+        Color(0xFF0060C0), Color(0xFFB8323A), Color(0xFF001A4D), Color(0xFF00245F), Color(0xFF0A3175), Color(0xFF143C88),
+        JoyConColors(Color(0xFF7BA7D8), Color(0xFFFF7A7E), Color(0xFF3DBA9B), Color(0xFFFF7A7E)),
+    )
+    // PS5: white / black DualSense two-tone, PS blue accent, big pill corners.
+    AppTheme.PS5 -> if (light) Palette(
+        Color(0xFF8CC0FF), Color(0xFFD9DBE0), Color(0xFFF5F6F8), Color(0xFFFFFFFF), Color(0xFFECEEF2), Color(0xFFE2E5EA),
+        JoyConColors(Color(0xFF0062C9), Color(0xFF4A4A55), YesLight, NoLight),
+    ) else Palette(
+        Color(0xFF0062C9), Color(0xFF4A4A55), Color(0xFF0D0D0F), Color(0xFF17171B), Color(0xFF212126), Color(0xFF2B2B31),
+        JoyConColors(Color(0xFF4DA3FF), Color(0xFFC9CBD2), YesDark, NoDark),
+    )
 }
 
 // Shapes() takes CornerBasedShape, so "square" is a 0 dp rounded corner (RectangleShape isn't one).
@@ -191,6 +231,14 @@ private val SteamShapes = Shapes(
     extraSmall = RoundedCornerShape(2.dp), small = RoundedCornerShape(2.dp), medium = RoundedCornerShape(3.dp),
     large = RoundedCornerShape(4.dp), extraLarge = RoundedCornerShape(6.dp),
 )
+private fun corners(xs: Int, s: Int, m: Int, l: Int, xl: Int) = Shapes(
+    extraSmall = RoundedCornerShape(xs.dp), small = RoundedCornerShape(s.dp), medium = RoundedCornerShape(m.dp),
+    large = RoundedCornerShape(l.dp), extraLarge = RoundedCornerShape(xl.dp),
+)
+private val Ps1Shapes = corners(2, 2, 2, 3, 4)
+private val Ps3Shapes = corners(8, 10, 12, 14, 16)
+private val Ps4Shapes = corners(3, 4, 4, 6, 8)
+private val Ps5Shapes = corners(12, 16, 20, 24, 28)
 private val DefaultType = Typography()
 
 /** Metro: thin, large headings like the Windows 8 / 11 start screens. */
@@ -225,6 +273,26 @@ private fun style(theme: AppTheme, p: Palette, light: Boolean): ThemeStyle = whe
         else Brush.radialGradient(listOf(Color(0xFF2A4A16), Color(0xFF0F1A0A))),
         light,
     )
+    AppTheme.PS1 -> ThemeStyle(false, RoundedCornerShape(2.dp), p.high, flat(p.bg), light)
+    AppTheme.PS2 -> ThemeStyle(
+        true, RectangleShape, p.high,
+        if (light) Brush.verticalGradient(listOf(Color(0xFFEEF1F7), Color(0xFFD6DCE8)))
+        else Brush.radialGradient(listOf(Color(0xFF0A2A66), Color(0xFF05070D))),
+        light,
+    )
+    AppTheme.PS3 -> ThemeStyle(
+        false, RoundedCornerShape(50), p.high,
+        if (light) Brush.linearGradient(listOf(Color(0xFFF4F6F9), Color(0xFFDCE2EA), Color(0xFFEDEFF3)))
+        else Brush.linearGradient(listOf(Color(0xFF07090F), Color(0xFF14284A), Color(0xFF07090F))),
+        light,
+    )
+    AppTheme.PS4 -> ThemeStyle(
+        false, RoundedCornerShape(4.dp), p.high,
+        if (light) Brush.verticalGradient(listOf(Color(0xFFF2F6FC), Color(0xFFDCE6F4)))
+        else Brush.verticalGradient(listOf(Color(0xFF003791), Color(0xFF001A4D))),
+        light,
+    )
+    AppTheme.PS5 -> ThemeStyle(false, RoundedCornerShape(50), p.high, flat(p.bg), light)
     else -> ThemeStyle(false, RoundedCornerShape(50), p.high, flat(p.bg), light)
 }
 
@@ -242,6 +310,11 @@ fun JoynConTheme(content: @Composable () -> Unit) {
         AppTheme.METRO12, AppTheme.XBOX_ONE -> SquareShapes
         AppTheme.METRO21 -> MicaShapes
         AppTheme.STEAM -> SteamShapes
+        AppTheme.PS1 -> Ps1Shapes
+        AppTheme.PS2 -> SquareShapes
+        AppTheme.PS3 -> Ps3Shapes
+        AppTheme.PS4 -> Ps4Shapes
+        AppTheme.PS5 -> Ps5Shapes
         else -> DefaultShapes
     }
     val type = if (theme == AppTheme.METRO12 || theme == AppTheme.METRO21 || theme == AppTheme.XBOX_ONE) MetroType else DefaultType
@@ -262,3 +335,7 @@ fun JoynConTheme(content: @Composable () -> Unit) {
         MaterialTheme(colorScheme = scheme(p, light), shapes = shapes, typography = type, content = content)
     }
 }
+
+/** The two Joy-Con colours of [theme], for the swatches on the Themes screen. */
+fun themeSwatch(theme: AppTheme, light: Boolean): Pair<Color, Color> =
+    palette(theme, light).jc.let { it.left to it.right }

@@ -20,16 +20,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Brightness4
-import androidx.compose.material.icons.filled.Brightness7
-import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
@@ -42,7 +39,6 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,9 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.eastonseidel.joyncon.data.AppPrefs
-import com.eastonseidel.joyncon.data.AppTheme
-import com.eastonseidel.joyncon.data.ThemeMode
 import com.eastonseidel.joyncon.root.RootLauncher
 import com.eastonseidel.joyncon.root.RootState
 import com.eastonseidel.joyncon.service.ConnectionState
@@ -65,6 +58,8 @@ import com.eastonseidel.joyncon.ui.ConnectionScreen
 import com.eastonseidel.joyncon.ui.ConsoleScreen
 import com.eastonseidel.joyncon.ui.EngineIndicator
 import com.eastonseidel.joyncon.ui.MappingsScreen
+import com.eastonseidel.joyncon.ui.SetupScreen
+import com.eastonseidel.joyncon.ui.ThemesScreen
 import com.eastonseidel.joyncon.ui.theme.JoynConTheme
 import com.eastonseidel.joyncon.ui.theme.LocalThemeStyle
 import kotlinx.coroutines.delay
@@ -114,6 +109,8 @@ class MainActivity : ComponentActivity() {
 private enum class Screen(val title: String) {
     MAPPINGS("Mapping"),
     CONNECTION("Connection"),
+    SETUP("Setup"),
+    THEMES("Themes"),
     CONSOLE("Verbose console"),
 }
 
@@ -125,8 +122,6 @@ private fun AppShell() {
     var immersive by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    val theme by AppPrefs.theme.collectAsState()
-    val mode by AppPrefs.mode.collectAsState()
 
     // Check root once at launch (this is what makes Magisk ask), then keep the top-right indicator fresh.
     // su is only re-run while root works, so a phone without root isn't hit every few seconds.
@@ -161,6 +156,8 @@ private fun AppShell() {
                                 when (s) {
                                     Screen.MAPPINGS -> Icons.Filled.SportsEsports
                                     Screen.CONNECTION -> Icons.Filled.Link
+                                    Screen.SETUP -> Icons.Filled.Build
+                                    Screen.THEMES -> Icons.Filled.Palette
                                     Screen.CONSOLE -> Icons.Filled.Code
                                 },
                                 contentDescription = null,
@@ -172,47 +169,6 @@ private fun AppShell() {
                             screen = s
                             scope.launch { drawerState.close() }
                         },
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
-                }
-                HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                Text(
-                    "Theme",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(start = 28.dp, bottom = 8.dp),
-                )
-                AppTheme.values().forEach { t ->
-                    NavigationDrawerItem(
-                        label = { Text(t.label) },
-                        icon = { Icon(Icons.Filled.Palette, contentDescription = null) },
-                        shape = MaterialTheme.shapes.extraLarge,
-                        selected = theme == t,
-                        onClick = { AppPrefs.setTheme(t) },
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
-                }
-                HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                Text(
-                    "Mode",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(start = 28.dp, bottom = 8.dp),
-                )
-                ThemeMode.values().forEach { m ->
-                    NavigationDrawerItem(
-                        label = { Text(m.label) },
-                        icon = {
-                            Icon(
-                                when (m) {
-                                    ThemeMode.DARK -> Icons.Filled.Brightness4
-                                    ThemeMode.LIGHT -> Icons.Filled.Brightness7
-                                    ThemeMode.SYSTEM -> Icons.Filled.BrightnessAuto
-                                },
-                                contentDescription = null,
-                            )
-                        },
-                        shape = MaterialTheme.shapes.extraLarge,
-                        selected = mode == m,
-                        onClick = { AppPrefs.setMode(m) },
                         modifier = Modifier.padding(horizontal = 12.dp),
                     )
                 }
@@ -242,6 +198,8 @@ private fun AppShell() {
                     when (screen) {
                         Screen.MAPPINGS -> MappingsScreen(onImmersiveChange = { immersive = it })
                         Screen.CONNECTION -> ConnectionScreen()
+                        Screen.SETUP -> SetupScreen()
+                        Screen.THEMES -> ThemesScreen()
                         Screen.CONSOLE -> ConsoleScreen()
                     }
                 }
