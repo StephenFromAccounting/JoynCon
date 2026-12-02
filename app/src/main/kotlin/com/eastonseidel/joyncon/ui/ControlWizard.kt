@@ -14,6 +14,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,15 +61,11 @@ private val STEPS = listOf(
     Step(LogicalOutput.BUTTON_PLUS, "Start / Menu (+)", "Small + button on the RIGHT Joy-Con.", JoyConRole.RIGHT, "PLUS"),
     Step(LogicalOutput.BUTTON_HOME, "Home / Guide", "Round Home button on the RIGHT Joy-Con.", JoyConRole.RIGHT, "HOME"),
     Step(LogicalOutput.STICK_R_CLICK, "Right stick click (R3)", "Press the RIGHT stick straight down until it clicks.", JoyConRole.RIGHT, "RSTICK"),
-    Step(LogicalOutput.RIGHT_STICK_X, "Right stick: left/right", "Push the RIGHT stick all the way to the RIGHT, then let it go.", JoyConRole.RIGHT, "RSTICK", 'X'),
-    Step(LogicalOutput.RIGHT_STICK_Y, "Right stick: up/down", "Push the RIGHT stick all the way UP, then let it go.", JoyConRole.RIGHT, "RSTICK", 'Y'),
     Step(LogicalOutput.BUMPER_L, "Left bumper (L / LB)", "Top shoulder button on the LEFT Joy-Con.", JoyConRole.LEFT, "L"),
     Step(LogicalOutput.TRIGGER_ZL_AXIS, "Left trigger (ZL / LT)", "Back trigger on the LEFT Joy-Con.", JoyConRole.LEFT, "ZL"),
     Step(LogicalOutput.BUTTON_MINUS, "Select / View (−)", "Small − button on the LEFT Joy-Con.", JoyConRole.LEFT, "MINUS"),
     Step(LogicalOutput.BUTTON_CAPTURE, "Capture", "Square button on the LEFT Joy-Con.", JoyConRole.LEFT, "CAPTURE"),
     Step(LogicalOutput.STICK_L_CLICK, "Left stick click (L3)", "Press the LEFT stick straight down until it clicks.", JoyConRole.LEFT, "LSTICK"),
-    Step(LogicalOutput.LEFT_STICK_X, "Left stick: left/right", "Push the LEFT stick all the way to the RIGHT, then let it go.", JoyConRole.LEFT, "LSTICK", 'X'),
-    Step(LogicalOutput.LEFT_STICK_Y, "Left stick: up/down", "Push the LEFT stick all the way UP, then let it go.", JoyConRole.LEFT, "LSTICK", 'Y'),
     Step(LogicalOutput.DPAD_UP, "D-pad up", "UP arrow button on the LEFT Joy-Con.", JoyConRole.LEFT, "DPAD"),
     Step(LogicalOutput.DPAD_DOWN, "D-pad down", "DOWN arrow button on the LEFT Joy-Con.", JoyConRole.LEFT, "DPAD"),
     Step(LogicalOutput.DPAD_LEFT, "D-pad left", "LEFT arrow button on the LEFT Joy-Con.", JoyConRole.LEFT, "DPAD"),
@@ -89,26 +86,16 @@ private suspend fun readLastRaw(): Raw? = runCatching {
     )
 }.getOrNull()
 
-/** Builds the new config from what was pressed: each captured control replaces whatever it, or that output, was mapped to before. */
+/** Builds the new config from what was pressed: each captured button replaces whatever it, or that output, was mapped to before. */
 private fun buildConfig(current: RemapConfig, captured: Map<Int, Raw>): RemapConfig {
     var entries = current.entries
-    var left = current.leftStickCalibration
-    var right = current.rightStickCalibration
     for ((i, raw) in captured.toSortedMap()) {
         val step = STEPS[i]
         entries = entries.filterNot {
             (it.role == raw.role && it.rawType == raw.type && it.rawCode == raw.code) || it.output == step.output
         } + MappingEntry(raw.role, raw.type, raw.code, step.output)
-        // Output convention: right = positive X, up = negative Y. Flip the axis if the stick reports the opposite.
-        when (step.output) {
-            LogicalOutput.LEFT_STICK_X -> left = left.copy(invertX = raw.dir < 0)
-            LogicalOutput.LEFT_STICK_Y -> left = left.copy(invertY = raw.dir > 0)
-            LogicalOutput.RIGHT_STICK_X -> right = right.copy(invertX = raw.dir < 0)
-            LogicalOutput.RIGHT_STICK_Y -> right = right.copy(invertY = raw.dir > 0)
-            else -> {}
-        }
     }
-    return current.copy(entries = entries, leftStickCalibration = left, rightStickCalibration = right)
+    return current.copy(entries = entries)
 }
 
 @Composable
@@ -116,6 +103,24 @@ fun ControlWizard(current: RemapConfig, onSave: (RemapConfig) -> Unit, onCancel:
     var index by remember { mutableStateOf(0) }
     var captured by remember { mutableStateOf(mapOf<Int, Raw>()) }
     var message by remember { mutableStateOf<String?>(null) }
+
+    // Capture lock: while this screen is open AND visible, the merged controller sends nothing to Android, so
+    // B (Back), Home etc. can't close the app or the setup. Re-asserted every 3 s; lifted when setup closes
+    // (Save, Cancel, Back) or the app goes to the background. If the app is killed, root mode lifts it within 2 min.
+    LaunchedEffect(Unit) {
+        var locked = false
+        while (isActive) {
+            val want = AppVisibility.foreground
+            if (want || locked) RootLauncher.setCapture(want)
+            locked = want
+            delay(3_000)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            RootLauncher.releaseCaptureAsync()
+        }
+    }
 
     LaunchedEffect(index) {
         if (index >= STEPS.size) return@LaunchedEffect
@@ -135,7 +140,7 @@ fun ControlWizard(current: RemapConfig, onSave: (RemapConfig) -> Unit, onCancel:
                 base = raw.seq
                 val wantStick = step.stickAxis != null
                 if ((raw.type == RawCodeType.ABS) != wantStick) {
-                    message = if (wantStick) "That was a button. Move the stick instead." else "That was a stick. Press a button instead."
+                    message = if (wantStick) "That was a button. Move the stick instead." else "That was a stick. Sticks are fixed; press a button instead."
                 } else {
                     captured = captured + (index to raw)
                     message = null
@@ -156,7 +161,7 @@ fun ControlWizard(current: RemapConfig, onSave: (RemapConfig) -> Unit, onCancel:
         if (index < STEPS.size) {
             val step = STEPS[index]
             LinearProgressIndicator(progress = { index / STEPS.size.toFloat() }, modifier = Modifier.fillMaxWidth())
-            Text("Step ${index + 1} of ${STEPS.size}", style = MaterialTheme.typography.labelLarge)
+            Text("Step ${index + 1} of ${STEPS.size}  ·  controller locked while mapping", style = MaterialTheme.typography.labelLarge)
             JoyConDiagram(activeSide = step.side, activeSpot = step.spot)
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -176,7 +181,7 @@ fun ControlWizard(current: RemapConfig, onSave: (RemapConfig) -> Unit, onCancel:
             val usedBy = captured.values.groupingBy { Triple(it.role, it.type, it.code) }.eachCount()
             STEPS.forEachIndexed { i, step ->
                 val raw = captured[i]
-                val what = raw?.let { "${it.role} ${KernelCodeNames.nameFor(it.type, it.code)}" } ?: "skipped (unchanged)"
+                val what = raw?.let { "${it.role} ${KernelCodeNames.friendly(it.type, it.code)}" } ?: "skipped (unchanged)"
                 val dup = raw != null && (usedBy[Triple(raw.role, raw.type, raw.code)] ?: 0) > 1
                 Text(
                     "${step.title}: $what" + if (dup) "  ⚠ same control used twice" else "",

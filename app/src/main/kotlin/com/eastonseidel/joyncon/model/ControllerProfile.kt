@@ -10,6 +10,10 @@ enum class ControllerProfile(val id: String, val label: String, val description:
         "XBOX", "Xbox 360 (XInput)",
         "Shows up as a Microsoft Xbox 360 controller (045e:028e). Best for Steam Link, PC streaming and most Android games.",
     ),
+    XBOX_ONE(
+        "XBOXONE", "Xbox One (XInput)",
+        "Shows up as an Xbox One S controller (045e:02ea). Same buttons as the 360; use it if a game wants an Xbox One pad.",
+    ),
     PS4(
         "PS4", "PlayStation 4 (DualShock 4, direct)",
         "Shows up as a DualShock 4 (054c:09cc). Games show PlayStation button prompts.",
@@ -17,6 +21,10 @@ enum class ControllerProfile(val id: String, val label: String, val description:
     PS5(
         "PS5", "PlayStation 5 (DualSense, direct)",
         "Shows up as a DualSense (054c:0ce6). Root mode checks the kernel and picks the layout Android will use automatically.",
+    ),
+    DINPUT(
+        "DINPUT", "DirectInput (generic HID)",
+        "Shows up as a Logitech Dual Action (046d:c216), the classic DirectInput pad. Digital triggers, no Guide button, and Select acts as Android Back.",
     ),
     EMULATOR(
         "EMULATOR", "Emulator (Android generic)",

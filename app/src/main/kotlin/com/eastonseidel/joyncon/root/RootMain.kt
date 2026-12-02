@@ -21,6 +21,10 @@ object RootMain {
     private const val TAG = "JoynConRoot"
     const val PID_FILE = "/data/local/tmp/joyncon_root.pid"
     const val STATUS_FILE = "/data/local/tmp/joyncon_status.json"
+    /** Present (and fresh) while guided setup is open. The app refreshes it every ~20 s. */
+    const val CAPTURE_FILE = "/data/local/tmp/joyncon_capture"
+    /** If the app dies mid-setup, the lock lifts itself after this long without a refresh. */
+    private const val CAPTURE_EXPIRY_MS = 2 * 60 * 1000L
 
     /**
      * Android only uses the DualSense layout file when the kernel has CONFIG_HID_PLAYSTATION; otherwise
@@ -61,6 +65,8 @@ object RootMain {
         Runtime.getRuntime().addShutdownHook(Thread { runCatching { bridge.stopMerge() } })
 
         val statusFile = File(STATUS_FILE)
+        val captureFile = File(CAPTURE_FILE)
+        var capture = false
         var lastStatus = ""
         var lastLogged = ""
         while (true) {
@@ -74,6 +80,13 @@ object RootMain {
                     log("status $core}")
                     lastLogged = core
                 }
+            }
+            val fresh = captureFile.exists() && System.currentTimeMillis() - captureFile.lastModified() < CAPTURE_EXPIRY_MS
+            if (!fresh && captureFile.exists()) captureFile.delete()
+            if (fresh != capture) {
+                capture = fresh
+                bridge.setCaptureOnly(fresh)
+                log("capture lock ${if (fresh) "ON (guided setup)" else "OFF"}")
             }
             if (mappingFile != null) {
                 val stamp = mappingFile.lastModified()

@@ -71,6 +71,11 @@ class UInputBridgeService : IUInputBridge.Stub() {
 
     override fun isEvdevReadable(): Boolean = runCatching { nativeIsEvdevReadable() }.getOrDefault(false)
 
+    /** Not part of the AIDL: guided-setup capture lock (presses recorded, nothing sent). Used by root/RootMain. */
+    fun setCaptureOnly(on: Boolean) {
+        runCatching { nativeSetCaptureOnly(on) }
+    }
+
     /** Not part of the AIDL: used by the root (no-Shizuku) entry point, root/RootMain. */
     fun statusJson(): String = runCatching { nativeGetStatusJson() }.getOrDefault("{}")
 
@@ -146,6 +151,7 @@ class UInputBridgeService : IUInputBridge.Stub() {
     private external fun nativeIsUinputWritable(): Boolean
     private external fun nativeIsEvdevReadable(): Boolean
     private external fun nativeGetStatusJson(): String
+    private external fun nativeSetCaptureOnly(on: Boolean)
 
     companion object {
         private const val TAG = "UInputBridgeService"

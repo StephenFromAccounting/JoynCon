@@ -3,6 +3,7 @@ package com.eastonseidel.joyncon.accessibility
 import android.accessibilityservice.AccessibilityService
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import com.eastonseidel.joyncon.data.MappingJson
 import com.eastonseidel.joyncon.data.RemapRepository
 import com.eastonseidel.joyncon.joycon.JoyConIds
 import com.eastonseidel.joyncon.model.JoyConRole
@@ -35,7 +36,8 @@ class JoyConAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         scope.launch {
-            RemapRepository(applicationContext).configFlow.collect { config = it }
+            // Same rules as the uinput engines: fixed sticks and the optional Capture = Guide swap.
+            RemapRepository(applicationContext).configFlow.collect { config = it.copy(entries = MappingJson.effectiveEntries(it)) }
         }
     }
 

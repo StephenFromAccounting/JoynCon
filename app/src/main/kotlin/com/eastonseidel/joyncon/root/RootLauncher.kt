@@ -4,7 +4,10 @@ import android.content.Context
 import com.eastonseidel.joyncon.data.MappingJson
 import com.eastonseidel.joyncon.data.RemapRepository
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -18,7 +21,7 @@ object RootLauncher {
         val mappingFile = File(context.filesDir, "root_mapping.json")
         mappingFile.writeText(MappingJson.encode(config))
         val info = context.applicationInfo
-        val cmd = stopCommand() + "; " +
+        val cmd = stopCommand() + "; rm -f ${RootMain.CAPTURE_FILE}; " +
             "CLASSPATH=${info.sourceDir} setsid nohup app_process " +
             "-Djava.library.path=${info.nativeLibraryDir} /system/bin $MAIN_CLASS " +
             "${mappingFile.absolutePath} > $LOG_FILE 2>&1 < /dev/null & " +
@@ -34,6 +37,22 @@ object RootLauncher {
     /** Latest status JSON written by [RootMain], or null if root mode isn't running / su unavailable. */
     suspend fun readStatus(): String? = withContext(Dispatchers.IO) {
         RootShell.exec("cat ${RootMain.STATUS_FILE} 2>/dev/null")?.takeIf { it.startsWith("{") }
+    }
+
+    /** App-lifetime scope for work that must finish even after the screen that started it is gone. */
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Lifts the capture lock without depending on the caller's (possibly already cancelled) scope. */
+    fun releaseCaptureAsync() {
+        appScope.launch { setCapture(false) }
+    }
+
+    /** Guided-setup capture lock on/off (refresh it with on=true every ~20 s while setup is open). */
+    suspend fun setCapture(on: Boolean) = withContext(Dispatchers.IO) {
+        // Only when root is known to work: never trigger a su prompt just for the lock.
+        if (RootState.granted.value == true) {
+            RootShell.exec(if (on) "touch ${RootMain.CAPTURE_FILE}" else "rm -f ${RootMain.CAPTURE_FILE}")
+        }
     }
 
     suspend fun stop(): String = withContext(Dispatchers.IO) { su(stopCommand() + "; echo stopped") }

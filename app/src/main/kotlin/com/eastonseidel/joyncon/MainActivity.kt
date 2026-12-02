@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,13 +56,19 @@ import androidx.compose.ui.unit.dp
 import com.eastonseidel.joyncon.data.AppPrefs
 import com.eastonseidel.joyncon.data.AppTheme
 import com.eastonseidel.joyncon.data.ThemeMode
+import com.eastonseidel.joyncon.root.RootLauncher
+import com.eastonseidel.joyncon.root.RootState
 import com.eastonseidel.joyncon.service.ConnectionState
 import com.eastonseidel.joyncon.shizuku.ShizukuHelper
+import com.eastonseidel.joyncon.ui.AppVisibility
 import com.eastonseidel.joyncon.ui.ConnectionScreen
 import com.eastonseidel.joyncon.ui.ConsoleScreen
+import com.eastonseidel.joyncon.ui.EngineIndicator
 import com.eastonseidel.joyncon.ui.MappingsScreen
 import com.eastonseidel.joyncon.ui.theme.JoynConTheme
 import com.eastonseidel.joyncon.ui.theme.LocalThemeStyle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -81,6 +88,18 @@ class MainActivity : ComponentActivity() {
                 AppShell()
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppVisibility.foreground = true
+    }
+
+    override fun onStop() {
+        AppVisibility.foreground = false
+        // Never leave the controller locked behind a backgrounded guided setup.
+        RootLauncher.releaseCaptureAsync()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -108,6 +127,16 @@ private fun AppShell() {
     val scope = rememberCoroutineScope()
     val theme by AppPrefs.theme.collectAsState()
     val mode by AppPrefs.mode.collectAsState()
+
+    // Check root once at launch (this is what makes Magisk ask), then keep the top-right indicator fresh.
+    // su is only re-run while root works, so a phone without root isn't hit every few seconds.
+    LaunchedEffect(Unit) {
+        RootState.refresh()
+        while (isActive) {
+            delay(3000)
+            if (RootState.granted.value == true) RootState.refresh()
+        }
+    }
 
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
     BackHandler(enabled = !drawerState.isOpen && !immersive && screen != Screen.MAPPINGS) { screen = Screen.MAPPINGS }
@@ -205,6 +234,8 @@ private fun AppShell() {
                             Icon(Icons.Filled.Menu, contentDescription = "Menu")
                         }
                         Text(screen.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        EngineIndicator(Modifier.padding(end = 12.dp))
                     }
                 }
                 Box(Modifier.fillMaxSize()) {

@@ -153,6 +153,30 @@ private fun palette(theme: AppTheme, light: Boolean): Palette = when (theme) {
         Color(0xFF2F7A33), Color(0xFF8C6410), Color(0xFF0F1A14), Color(0xFF16241B), Color(0xFF1E3125), Color(0xFF263D2E),
         JoyConColors(Color(0xFF5DBB63), Color(0xFFE0B94A), Color(0xFF5DBB63), Color(0xFFD9534F)),
     )
+    // Steam client: navy/charcoal, Steam blue and the green "Play" button.
+    AppTheme.STEAM -> if (light) Palette(
+        Color(0xFF66C0F4), Color(0xFFA4D007), Color(0xFFE9EEF3), Color(0xFFFFFFFF), Color(0xFFDDE6EE), Color(0xFFCFDCE7),
+        JoyConColors(Color(0xFF1A73C9), Color(0xFF4C7A1E), YesLight, NoLight),
+    ) else Palette(
+        Color(0xFF1A73C9), Color(0xFF4C7A1E), Color(0xFF171A21), Color(0xFF1B2838), Color(0xFF2A3F5A), Color(0xFF2F4B66),
+        JoyConColors(Color(0xFF66C0F4), Color(0xFFA4D007), Color(0xFFA4D007), Color(0xFFFF5C5C)),
+    )
+    // Xbox One dashboard: black/graphite tiles, Xbox green; A-green / B-red as the Joy-Con colours.
+    AppTheme.XBOX_ONE -> if (light) Palette(
+        Color(0xFF6CC24A), Color(0xFFFF6B6B), Color(0xFFF2F2F2), Color(0xFFFFFFFF), Color(0xFFE6E6E6), Color(0xFFDADADA),
+        JoyConColors(Color(0xFF107C10), Color(0xFFC50F1F), YesLight, NoLight),
+    ) else Palette(
+        Color(0xFF107C10), Color(0xFFC50F1F), Color(0xFF101010), Color(0xFF1A1A1A), Color(0xFF262626), Color(0xFF303030),
+        JoyConColors(Color(0xFF52B043), Color(0xFFFF5C5C), Color(0xFF52B043), Color(0xFFFF5C5C)),
+    )
+    // Xbox 360 dashboard: lime green glow and Y-button amber; silver in light mode.
+    AppTheme.XBOX_360 -> if (light) Palette(
+        Color(0xFF8CD43B), Color(0xFFF6C343), Color(0xFFE8EBE6), Color(0xFFF7F7F7), Color(0xFFE0E4DD), Color(0xFFD4D9CF),
+        JoyConColors(Color(0xFF2E7D11), Color(0xFFB35C00), YesLight, NoLight),
+    ) else Palette(
+        Color(0xFF2E7D11), Color(0xFFB35C00), Color(0xFF0F1A0A), Color(0xFF172612), Color(0xFF1F3318), Color(0xFF28401F),
+        JoyConColors(Color(0xFF8CD43B), Color(0xFFF6C343), Color(0xFF8CD43B), Color(0xFFFF6B6B)),
+    )
 }
 
 // Shapes() takes CornerBasedShape, so "square" is a 0 dp rounded corner (RectangleShape isn't one).
@@ -163,6 +187,10 @@ private val MicaShapes = Shapes(
     large = RoundedCornerShape(8.dp), extraLarge = RoundedCornerShape(12.dp),
 )
 private val DefaultShapes = Shapes()
+private val SteamShapes = Shapes(
+    extraSmall = RoundedCornerShape(2.dp), small = RoundedCornerShape(2.dp), medium = RoundedCornerShape(3.dp),
+    large = RoundedCornerShape(4.dp), extraLarge = RoundedCornerShape(6.dp),
+)
 private val DefaultType = Typography()
 
 /** Metro: thin, large headings like the Windows 8 / 11 start screens. */
@@ -184,6 +212,19 @@ private fun style(theme: AppTheme, p: Palette, light: Boolean): ThemeStyle = whe
         else Brush.linearGradient(listOf(Color(0xFF1B2733), Color(0xFF202020), Color(0xFF2A2026))),
         light,
     )
+    AppTheme.STEAM -> ThemeStyle(
+        false, RoundedCornerShape(3.dp), p.high,
+        if (light) Brush.verticalGradient(listOf(Color(0xFFF2F6F9), Color(0xFFE2EAF1)))
+        else Brush.verticalGradient(listOf(Color(0xFF1B2838), Color(0xFF171A21))),
+        light,
+    )
+    AppTheme.XBOX_ONE -> ThemeStyle(true, RectangleShape, p.high, flat(p.bg), light)
+    AppTheme.XBOX_360 -> ThemeStyle(
+        false, RoundedCornerShape(50), p.high,
+        if (light) Brush.verticalGradient(listOf(Color(0xFFF4F6F2), Color(0xFFDCE5D3)))
+        else Brush.radialGradient(listOf(Color(0xFF2A4A16), Color(0xFF0F1A0A))),
+        light,
+    )
     else -> ThemeStyle(false, RoundedCornerShape(50), p.high, flat(p.bg), light)
 }
 
@@ -198,11 +239,12 @@ fun JoynConTheme(content: @Composable () -> Unit) {
     }
     val p = palette(theme, light)
     val shapes = when (theme) {
-        AppTheme.METRO12 -> SquareShapes
+        AppTheme.METRO12, AppTheme.XBOX_ONE -> SquareShapes
         AppTheme.METRO21 -> MicaShapes
+        AppTheme.STEAM -> SteamShapes
         else -> DefaultShapes
     }
-    val type = if (theme == AppTheme.METRO12 || theme == AppTheme.METRO21) MetroType else DefaultType
+    val type = if (theme == AppTheme.METRO12 || theme == AppTheme.METRO21 || theme == AppTheme.XBOX_ONE) MetroType else DefaultType
 
     // Status / navigation bar icons: dark icons on light themes, light icons on dark themes.
     val view = LocalView.current

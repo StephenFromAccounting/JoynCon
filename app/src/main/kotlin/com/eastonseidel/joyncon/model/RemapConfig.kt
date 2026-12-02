@@ -26,6 +26,8 @@ data class RemapConfig(
     val axisLayout: String = "ANDROID",
     /** Controller translation profile: "EMULATOR", "XBOX", "PS4" or "PS5" (see ControllerProfile). */
     val profile: String = "EMULATOR",
+    /** When true, Capture (screenshot) is the Steam / Guide button and Home takes Capture's place. */
+    val guideOnCapture: Boolean = false,
 ) {
     fun outputFor(role: JoyConRole, type: RawCodeType, code: Int): LogicalOutput =
         entries.firstOrNull { it.role == role && it.rawType == type && it.rawCode == code }?.output

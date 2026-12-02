@@ -115,9 +115,17 @@ std::atomic<bool> g_supervisor_running{false};
 //   PS5       054c:0ce6   -> ..._0ce6.kl (needs CONFIG_HID_PLAYSTATION, same as PS4) or, without it,
 //                            ..._0ce6_fallback.kl : raw codes 304-317, right stick Z/RZ, triggers RX/RY
 //   LINUX     generic id, right stick RX/RY, triggers Z/RZ (old "Linux" axis layout, kept for compatibility)
+//   XBOXONE   045e:02ea   -> Vendor_045e_Product_02ea.kl : same codes as XBOX (View=314, Menu=315, Guide=316)
+//   DINPUT    046d:c216   -> Vendor_046d_Product_c216.kl (Logitech Dual Action, the classic DirectInput pad):
+//                            joystick buttons 0x120-0x12b, right stick Z/RZ, triggers are buttons only,
+//                            no Guide button exists, Select (0x128) is Android BACK
 // Home always goes out as BTN_MODE, which every one of those layouts maps to BUTTON_MODE (Guide / Steam / PS).
-enum Profile { P_EMULATOR = 0, P_XBOX = 1, P_PS4 = 2, P_PS5 = 3, P_LINUX = 4 };
-enum Layout { L_ANDROID = 0, L_LINUX = 1, L_SONYRAW = 2 };
+enum Profile { P_EMULATOR = 0, P_XBOX = 1, P_PS4 = 2, P_PS5 = 3, P_LINUX = 4, P_XBOXONE = 5, P_DINPUT = 6 };
+enum Layout { L_ANDROID = 0, L_LINUX = 1, L_SONYRAW = 2, L_DINPUT = 3 };
+
+// Guided-setup capture lock: while set, presses are still recorded for the configurator but nothing is sent
+// to the virtual gamepad, so B (= Android Back) / Home can't throw the user out of the app mid-mapping.
+std::atomic<bool> g_capture_only{false};
 
 std::atomic<int> g_want_profile{P_EMULATOR};
 std::atomic<bool> g_ps5_fallback{false};          // set by root mode after reading /proc/config.gz
@@ -129,6 +137,8 @@ int profile_from_name(const std::string &n, const std::string &legacyLayout) {
     if (n == "XBOX") return P_XBOX;
     if (n == "PS4") return P_PS4;
     if (n == "PS5") return P_PS5;
+    if (n == "XBOXONE") return P_XBOXONE;
+    if (n == "DINPUT") return P_DINPUT;
     if (n == "EMULATOR") return P_EMULATOR;
     return legacyLayout == "LINUX" ? P_LINUX : P_EMULATOR;
 }
@@ -139,13 +149,16 @@ const char *profile_label(int p) {
         case P_PS4: return "PS4";
         case P_PS5: return "PS5";
         case P_LINUX: return "LINUX";
+        case P_XBOXONE: return "XBOXONE";
+        case P_DINPUT: return "DINPUT";
         default: return "EMULATOR";
     }
 }
 
 Layout layout_for(int profile, bool fallback) {
     switch (profile) {
-        case P_XBOX: case P_PS4: case P_LINUX: return L_LINUX;
+        case P_XBOX: case P_XBOXONE: case P_PS4: case P_LINUX: return L_LINUX;
+        case P_DINPUT: return L_DINPUT;
         case P_PS5: return fallback ? L_SONYRAW : L_LINUX;
         default: return L_ANDROID;
     }
@@ -155,6 +168,25 @@ Layout layout_for(int profile, bool fallback) {
 int translate_key(int stdCode) {
     int p = g_cur_profile.load();
     bool fb = g_cur_fallback.load();
+    if (p == P_DINPUT) {
+        switch (stdCode) { // Vendor_046d_Product_c216.kl
+            case BTN_NORTH: return 0x120;  // our X  -> BUTTON_X
+            case BTN_SOUTH: return 0x121;  // our A  -> BUTTON_A
+            case BTN_EAST: return 0x122;   // our B  -> BUTTON_B
+            case BTN_WEST: return 0x123;   // our Y  -> BUTTON_Y
+            case BTN_TL: return 0x124;
+            case BTN_TR: return 0x125;
+            case BTN_TL2: return 0x126;
+            case BTN_TR2: return 0x127;
+            case BTN_SELECT: return 0x128; // -> BACK
+            case BTN_START: return 0x129;
+            case BTN_THUMBL: return 0x12a;
+            case BTN_THUMBR: return 0x12b;
+            case BTN_MODE: return 0x12c;   // no Guide on a DirectInput pad: generic extra button
+            case BTN_Z: return 0x12d;
+            default: return stdCode;
+        }
+    }
     if (p == P_PS5 && fb) {
         switch (stdCode) { // Vendor_054c_Product_0ce6_fallback.kl
             case BTN_WEST: return 304;   // square   -> BUTTON_X
@@ -189,12 +221,15 @@ int std_code_for_output(int tableCode) {
 
 int stick_rx_code() { Layout l = layout_for(g_cur_profile.load(), g_cur_fallback.load()); return l == L_LINUX ? ABS_RX : ABS_Z; }
 int stick_ry_code() { Layout l = layout_for(g_cur_profile.load(), g_cur_fallback.load()); return l == L_LINUX ? ABS_RY : ABS_RZ; }
+/** Trigger axis code, or -1 when the profile has digital triggers only (DirectInput). */
 int trigger_l_code() {
     Layout l = layout_for(g_cur_profile.load(), g_cur_fallback.load());
+    if (l == L_DINPUT) return -1;
     return l == L_ANDROID ? ABS_BRAKE : (l == L_LINUX ? ABS_Z : ABS_RX);
 }
 int trigger_r_code() {
     Layout l = layout_for(g_cur_profile.load(), g_cur_fallback.load());
+    if (l == L_DINPUT) return -1;
     return l == L_ANDROID ? ABS_GAS : (l == L_LINUX ? ABS_RZ : ABS_RY);
 }
 
@@ -456,6 +491,8 @@ bool try_open_and_identify(int role, int &outFd, std::string &outName, std::map<
 }
 
 void emit(int type, int code, int value) {
+    if (code < 0) return;                                    // e.g. no trigger axis on this profile
+    if (g_capture_only.load() && type != EV_SYN) return;     // guided-setup capture lock
     std::lock_guard<std::mutex> lock(g_emit_mutex);
     if (g_uinput_fd < 0) return;
     struct input_event ev{};
@@ -684,7 +721,9 @@ bool create_uinput_device() {
 
     ioctl(fd, UI_SET_EVBIT, EV_ABS);
     const int rsX = stick_rx_code(), rsY = stick_ry_code(), trL = trigger_l_code(), trR = trigger_r_code();
-    for (int code : {ABS_X, ABS_Y, rsX, rsY, trL, trR, ABS_HAT0X, ABS_HAT0Y}) ioctl(fd, UI_SET_ABSBIT, code);
+    for (int code : {ABS_X, ABS_Y, rsX, rsY, trL, trR, ABS_HAT0X, ABS_HAT0Y}) {
+        if (code >= 0) ioctl(fd, UI_SET_ABSBIT, code);
+    }
 
     struct uinput_setup usetup{};
     const char *name = "JoynCon Virtual Gamepad";
@@ -692,6 +731,14 @@ bool create_uinput_device() {
         case P_XBOX:
             usetup.id.bustype = BUS_USB; usetup.id.vendor = 0x045e; usetup.id.product = 0x028e; usetup.id.version = 0x0114;
             name = "Microsoft X-Box 360 pad";
+            break;
+        case P_XBOXONE:
+            usetup.id.bustype = BUS_USB; usetup.id.vendor = 0x045e; usetup.id.product = 0x02ea; usetup.id.version = 0x0301;
+            name = "Microsoft X-Box One S pad";
+            break;
+        case P_DINPUT:
+            usetup.id.bustype = BUS_USB; usetup.id.vendor = 0x046d; usetup.id.product = 0xc216; usetup.id.version = 0x0110;
+            name = "Logitech Logitech Dual Action";
             break;
         case P_PS4:
             usetup.id.bustype = BUS_USB; usetup.id.vendor = 0x054c; usetup.id.product = 0x09cc; usetup.id.version = 0x8111;
@@ -728,8 +775,8 @@ bool create_uinput_device() {
     setup_abs(rsX, -32767, 32767, 1000);
     setup_abs(rsY, -32767, 32767, 1000);
     // min == 0 makes Android read the triggers as one-directional (0.0-1.0) axes.
-    setup_abs(trL, 0, 255, 0);
-    setup_abs(trR, 0, 255, 0);
+    if (trL >= 0) setup_abs(trL, 0, 255, 0);
+    if (trR >= 0) setup_abs(trR, 0, 255, 0);
     setup_abs(ABS_HAT0X, -1, 1, 0);
     setup_abs(ABS_HAT0Y, -1, 1, 0);
 
@@ -882,6 +929,27 @@ Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeStopMerge(JNIEnv
     g_dpad_up = g_dpad_down = g_dpad_left = g_dpad_right = false;
 }
 
+JNIEXPORT void JNICALL
+Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeSetCaptureOnly(JNIEnv *, jobject, jboolean on) {
+    if (on == JNI_TRUE && !g_capture_only.load()) {
+        // Release anything held down before going quiet, so no button stays "pressed" while locked.
+        std::lock_guard<std::mutex> lock(g_emit_mutex);
+        if (g_uinput_fd >= 0) {
+            for (auto &kv : output_table()) {
+                if (kv.second.kind != OutKind::KEY) continue;
+                struct input_event ev{};
+                ev.type = EV_KEY; ev.code = translate_key(std_code_for_output(kv.second.keyCode)); ev.value = 0;
+                ssize_t w = write(g_uinput_fd, &ev, sizeof(ev)); (void) w;
+            }
+            struct input_event syn{};
+            syn.type = EV_SYN; syn.code = SYN_REPORT;
+            ssize_t w = write(g_uinput_fd, &syn, sizeof(syn)); (void) w;
+        }
+    }
+    g_capture_only = (on == JNI_TRUE);
+    LOGI("capture lock %s", on == JNI_TRUE ? "ON" : "OFF");
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeIsUinputWritable(JNIEnv *, jobject) {
     int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
@@ -925,6 +993,7 @@ Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeGetStatusJson(JN
         out << "\"uinputActive\":" << (g_uinput_active.load() ? "true" : "false") << ",";
         out << "\"detail\":\"" << json_escape(g_last_error) << "\",";
         out << "\"profile\":\"" << profile_label(g_cur_profile.load()) << "\",";
+        out << "\"captureLock\":" << (g_capture_only.load() ? "true" : "false") << ",";
         out << "\"ps5Fallback\":" << (g_cur_fallback.load() ? "true" : "false") << ",";
         // Keep lastRaw LAST: RootMain strips it to decide whether the rest of the status changed.
         out << "\"lastRaw\":{\"seq\":" << g_last_raw.seq

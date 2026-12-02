@@ -12,6 +12,9 @@ enum class AppTheme(val label: String) {
     SWITCH_SPLAT("Switch Splat (green / pink)"),
     OLED("OLED Black"),
     HYRULE("Hyrule (Zelda)"),
+    STEAM("Steam"),
+    XBOX_ONE("Xbox One"),
+    XBOX_360("Xbox 360"),
 }
 
 /** Light or dark version of the chosen theme. */

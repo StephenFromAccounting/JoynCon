@@ -1,6 +1,7 @@
 package com.eastonseidel.joyncon.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,12 +13,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Adb
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BluetoothDisabled
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -51,15 +51,10 @@ import com.eastonseidel.joyncon.model.MappingEntry
 import com.eastonseidel.joyncon.model.RawCodeType
 import com.eastonseidel.joyncon.model.RemapConfig
 import com.eastonseidel.joyncon.root.RootLauncher
-import com.eastonseidel.joyncon.root.RootState
 import com.eastonseidel.joyncon.service.ConnectionState
 import com.eastonseidel.joyncon.shizuku.BridgeClient
-import com.eastonseidel.joyncon.shizuku.ShizukuHelper
-import com.eastonseidel.joyncon.shizuku.ShizukuState
 import com.eastonseidel.joyncon.ui.theme.LocalJoyConColors
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -77,27 +72,15 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     val config by repo.configFlow.collectAsState(initial = RemapConfig())
     val connection by ConnectionState.state.collectAsState()
-    val shizukuState by ShizukuHelper.state.collectAsState()
     val bridgeStatus by BridgeClient.status.collectAsState()
-    val rootGranted by RootState.granted.collectAsState()
-    val rootRunning by RootState.running.collectAsState()
-    val engine by AppPrefs.engine.collectAsState()
+    val status = rememberEngineStatus()
+    val engine = status.engine
     val jc = LocalJoyConColors.current
 
     var detected by remember { mutableStateOf<List<DetectedCode>>(emptyList()) }
     var wizardOpen by remember { mutableStateOf(false) }
     var bridgeDialog by remember { mutableStateOf(false) }
     var engineMessage by remember { mutableStateOf<String?>(null) }
-
-    // Check root once (this is what makes Magisk ask), then keep the lights fresh only while root works,
-    // so a phone without root / with root denied isn't hit with su every few seconds.
-    LaunchedEffect(Unit) {
-        RootState.refresh()
-        while (isActive && RootState.granted.value == true) {
-            delay(3000)
-            RootState.refresh()
-        }
-    }
 
     LaunchedEffect(wizardOpen) { onImmersiveChange(wizardOpen) }
     DisposableEffect(Unit) { onDispose { onImmersiveChange(false) } }
@@ -126,8 +109,7 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
 
     if (bridgeDialog) AccessibilityBridgeDialog(onDismiss = { bridgeDialog = false })
 
-    val shizukuRunning = shizukuState != ShizukuState.NOT_INSTALLED && shizukuState != ShizukuState.NOT_RUNNING
-    val mergeActive = if (engine == Engine.ROOT) rootRunning else bridgeStatus.uinputActive
+    val mergeActive = status.mergeActive
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -145,23 +127,7 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
                     iconOn = Icons.Filled.BluetoothConnected, iconOff = Icons.Filled.BluetoothDisabled,
                 )
                 StatusLight(
-                    "Root",
-                    rootGranted,
-                    iconOn = Icons.Filled.Security,
-                    detail = when (rootGranted) {
-                        null -> "checking…"
-                        true -> if (rootRunning) "granted · root merge running" else "granted · merge stopped"
-                        false -> "denied or unavailable: see Connection > Root"
-                    },
-                )
-                StatusLight(
-                    "Shizuku",
-                    shizukuRunning,
-                    iconOn = Icons.Filled.Adb,
-                    detail = if (shizukuState == ShizukuState.READY) "ready" else shizukuState.name.lowercase().replace('_', ' '),
-                )
-                StatusLight(
-                    "Merge active (${engine.label.lowercase()})", mergeActive,
+                    "Merge active", mergeActive,
                     detail = if (mergeActive) "as ${ControllerProfile.from(config.profile).label}" else null,
                     iconOn = Icons.Filled.SportsEsports, iconOff = Icons.Filled.SportsEsports,
                 )
@@ -227,6 +193,27 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
                     selected = ControllerProfile.from(config.profile),
                     onPick = { applyConfig(config.copy(profile = it.id)) },
                 )
+                Row(
+                    Modifier.fillMaxWidth().clickable { applyConfig(config.copy(guideOnCapture = !config.guideOnCapture)) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = config.guideOnCapture,
+                        onCheckedChange = { applyConfig(config.copy(guideOnCapture = it)) },
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text("Capture (screenshot) button = Steam / Guide")
+                        Text(
+                            if (config.guideOnCapture) "Capture is Guide; Home takes Capture's place."
+                            else "Off: Home is Guide.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                Text(
+                    "Sticks are fixed: left stick = left stick, right stick = right stick.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 AppButton(onClick = { wizardOpen = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Guided setup: press each control")
                 }
@@ -254,12 +241,13 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
             }
         }
 
-        items(config.entries) { entry ->
+        // Stick entries are never shown: the sticks are fixed (see MappingJson.FIXED_STICKS).
+        items(config.entries.filterNot { it.output in MappingJson.STICK_OUTPUTS || it.rawType == RawCodeType.ABS }) { entry ->
             MappingRow(entry) { newOutput -> applyConfig(config.with(entry.copy(output = newOutput))) }
         }
 
         val unmapped = detected.filter { d ->
-            config.entries.none { it.role == d.role && it.rawType == d.type && it.rawCode == d.code }
+            d.type == RawCodeType.KEY && config.entries.none { it.role == d.role && it.rawType == d.type && it.rawCode == d.code }
         }
         if (unmapped.isNotEmpty()) {
             item { HorizontalDivider() }
@@ -276,12 +264,12 @@ private fun MappingRow(entry: MappingEntry, onPick: (LogicalOutput) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("${entry.role} · ${KernelCodeNames.nameFor(entry.rawType, entry.rawCode)}")
+            Text("${entry.role} · ${KernelCodeNames.friendly(entry.rawType, entry.rawCode)}")
         }
         Column {
             AppButton(onClick = { expanded = true }) { Text(entry.output.label) }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                LogicalOutput.values().forEach { output ->
+                LogicalOutput.values().filterNot { it in MappingJson.STICK_OUTPUTS }.forEach { output ->
                     DropdownMenuItem(text = { Text(output.label) }, onClick = {
                         expanded = false
                         onPick(output)
@@ -297,12 +285,12 @@ private fun DetectedRow(d: DetectedCode, onPick: (LogicalOutput) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("${d.role} · ${d.name}")
+            Text("${d.role} · ${KernelCodeNames.friendly(d.type, d.code)}")
         }
         Column {
             AppButton(onClick = { expanded = true }) { Text("Assign") }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                LogicalOutput.values().forEach { output ->
+                LogicalOutput.values().filterNot { it in MappingJson.STICK_OUTPUTS }.forEach { output ->
                     DropdownMenuItem(text = { Text(output.label) }, onClick = {
                         expanded = false
                         onPick(output)
