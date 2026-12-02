@@ -1,6 +1,8 @@
 package com.eastonseidel.joyncon.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,16 +17,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.eastonseidel.joyncon.root.RootLauncher
 import com.eastonseidel.joyncon.service.ConnectionState
 import com.eastonseidel.joyncon.shizuku.BridgeClient
 import com.eastonseidel.joyncon.shizuku.ShizukuHelper
 import com.eastonseidel.joyncon.shizuku.ShizukuState
+import kotlinx.coroutines.launch
 
 @Composable
 fun StatusScreen(onStartService: () -> Unit, onStopService: () -> Unit) {
@@ -32,10 +40,13 @@ fun StatusScreen(onStartService: () -> Unit, onStopService: () -> Unit) {
     val shizukuState by ShizukuHelper.state.collectAsState()
     val bridgeStatus by BridgeClient.status.collectAsState()
     val connection by ConnectionState.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    var rootOutput by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -97,6 +108,24 @@ fun StatusScreen(onStartService: () -> Unit, onStopService: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = onStartService) { Text("Start merge service") }
             Button(onClick = onStopService) { Text("Stop") }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Root mode (no Shizuku)", style = MaterialTheme.typography.titleMedium)
+                Text("Runs the merge directly as root through su. Stops the Shizuku merge first so the two don't fight over the Joy-Cons.")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = {
+                        onStopService()
+                        BridgeClient.unbind()
+                        rootOutput = "Starting root merge…"
+                        scope.launch { rootOutput = RootLauncher.start(context) }
+                    }) { Text("Start root merge") }
+                    Button(onClick = { scope.launch { rootOutput = RootLauncher.stop() } }) { Text("Stop root") }
+                }
+                Button(onClick = { scope.launch { rootOutput = RootLauncher.log() } }) { Text("Show root log") }
+                rootOutput?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
         }
 
         bridgeStatus.lastError?.let { error ->

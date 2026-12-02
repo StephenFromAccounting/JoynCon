@@ -24,7 +24,7 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "0.1.0-root"
 
         externalNativeBuild {
             cmake {
@@ -84,6 +84,9 @@ android {
 
     packaging {
         resources.excludes.add("META-INF/*")
+        // Root mode loads libjoyncon_native.so through app_process with -Djava.library.path,
+        // which needs the .so extracted to nativeLibraryDir rather than left inside the APK.
+        jniLibs.useLegacyPackaging = true
     }
 }
 

@@ -71,6 +71,9 @@ class UInputBridgeService : IUInputBridge.Stub() {
 
     override fun isEvdevReadable(): Boolean = runCatching { nativeIsEvdevReadable() }.getOrDefault(false)
 
+    /** Not part of the AIDL: used by the root (no-Shizuku) entry point, root/RootMain. */
+    fun statusJson(): String = runCatching { nativeGetStatusJson() }.getOrDefault("{}")
+
     override fun destroy() {
         stopMerge()
         poller?.shutdownNow()

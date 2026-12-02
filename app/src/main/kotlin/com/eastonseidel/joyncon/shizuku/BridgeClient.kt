@@ -4,6 +4,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
 import android.os.IBinder
+import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import rikka.shizuku.Shizuku
@@ -34,6 +36,7 @@ object BridgeClient {
 
     private var bridge: IUInputBridge? = null
     private var bindRequested = false
+    private var bindRequestedAt = 0L
 
     private val userServiceArgs = Shizuku.UserServiceArgs(
         ComponentName("com.eastonseidel.joyncon", UInputBridgeService::class.java.name)
@@ -53,7 +56,11 @@ object BridgeClient {
         }
 
         override fun onMergeStateChanged(uinputActive: Boolean, detail: String?) {
-            _status.value = _status.value.copy(uinputActive = uinputActive)
+            // The native side reports grab/uinput failures in `detail`; show them instead of dropping them.
+            _status.value = _status.value.copy(
+                uinputActive = uinputActive,
+                lastError = detail?.takeIf { it.isNotBlank() } ?: _status.value.lastError,
+            )
         }
 
         override fun onError(message: String?) {
@@ -85,9 +92,20 @@ object BridgeClient {
      */
     fun bind(@Suppress("UNUSED_PARAMETER") context: Context) {
         if (ShizukuHelper.state.value != ShizukuState.READY) return
-        if (bindRequested || _status.value.bound) return
+        if (_status.value.bound) return
+        val now = SystemClock.elapsedRealtime()
+        // FIX: a bridge that died during startup never calls onServiceDisconnected, which left
+        // bindRequested stuck at true forever and made "Reconnect bridge" a silent no-op.
+        // After 5 s without a connection, drop the stale request and bind again.
+        if (bindRequested && now - bindRequestedAt < 5_000) return
+        if (bindRequested) runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
         bindRequested = true
-        Shizuku.bindUserService(userServiceArgs, connection)
+        bindRequestedAt = now
+        runCatching { Shizuku.bindUserService(userServiceArgs, connection) }.onFailure {
+            Log.e("BridgeClient", "bindUserService failed", it)
+            bindRequested = false
+            _status.value = _status.value.copy(lastError = "bindUserService failed: ${it.message}")
+        }
     }
 
     fun unbind() {

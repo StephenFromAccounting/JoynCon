@@ -23,6 +23,7 @@
 #include <mutex>
 #include <thread>
 #include <atomic>
+#include <set>
 
 #define LOG_TAG "joyncon_native"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -371,6 +372,18 @@ void update_hat_y() {
     emit(EV_SYN, SYN_REPORT, 0);
 }
 
+// Logs each raw code that has no mapping exactly once, so `logcat -s joyncon_native` shows which
+// kernel codes this phone's Joy-Con driver really sends when the default mapping doesn't match.
+void log_unmapped_once(int role, int rawType, int code) {
+    static std::mutex m;
+    static std::set<int> seen;
+    int key = (role << 16) | (rawType << 12) | (code & 0xfff);
+    std::lock_guard<std::mutex> lock(m);
+    if (!seen.insert(key).second) return;
+    LOGI("UNMAPPED %s %s code=%d (0x%x)", role == ROLE_LEFT ? "LEFT" : "RIGHT",
+         rawType == 0 ? "KEY" : "ABS", code, code);
+}
+
 std::string find_output_for(int role, int rawType, int code) {
     std::lock_guard<std::mutex> lock(g_mapping_mutex);
     for (auto &e : g_mapping) {
@@ -382,7 +395,7 @@ std::string find_output_for(int role, int rawType, int code) {
 void handle_key(int role, int code, int value) {
     if (value == 2) return; // ignore autorepeat
     std::string outName = find_output_for(role, 0, code);
-    if (outName.empty() || outName == "UNMAPPED") return;
+    if (outName.empty() || outName == "UNMAPPED") { log_unmapped_once(role, 0, code); return; }
     OutputSpec spec;
     if (!output_spec_for(outName, spec)) return;
     bool pressed = value != 0;
@@ -409,7 +422,7 @@ void handle_key(int role, int code, int value) {
 
 void handle_abs(int role, int code, int value, DeviceCtx &ctx) {
     std::string outName = find_output_for(role, 1, code);
-    if (outName.empty() || outName == "UNMAPPED") return;
+    if (outName.empty() || outName == "UNMAPPED") { log_unmapped_once(role, 1, code); return; }
     OutputSpec spec;
     if (!output_spec_for(outName, spec)) return;
 
@@ -568,6 +581,7 @@ bool create_uinput_device() {
 
     g_uinput_fd = fd;
     g_uinput_active = true;
+    LOGI("Created uinput device 'JoynCon Virtual Gamepad' (uid=%d)", (int) getuid());
     return true;
 }
 
