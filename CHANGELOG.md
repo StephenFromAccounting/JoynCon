@@ -8,6 +8,32 @@ Legend: **Added** = new feature · **Changed** = works differently · **Fixed** 
 
 ---
 
+## 0.2.0-noroot — 3 Dec 2026 (branch `no-root`)
+
+Root-free edition for phones without root (e.g. Galaxy S22 Ultra). Merging runs only through Shizuku.
+
+### Removed
+- Root mode entirely: RootMain, RootLauncher, RootShell, RootState, the ROOT/SHIZUKU engine switch, Magisk prompts and the Root section.
+
+### Added
+- **Diagnostics** (Setup): runs inside the Shizuku bridge as shell and reports uid/groups (`uhid`, `input`), SELinux context and mode,
+  `/dev/uinput` owner/label and an open test, `/dev/input` access, which Joy-Con driver the kernel uses (hid-nintendo vs generic HID),
+  every input device the kernel sees, and the live engine status. One tap to copy.
+- **Bridge log** in the console (the bridge runs as shell, so it can read and clear the merge engine's log; the app alone can't).
+- **Guided-setup controller lock over Shizuku**: the bridge lifts it by itself 10 s after the app stops refreshing it.
+- PS5 layout check (`/proc/config.gz`) now done inside the bridge.
+- Step-by-step "How to start Shizuku (no root)" card.
+
+### Changed
+- **Connect** explains each failure: Shizuku missing / not running / no permission (opens the right screen), bridge not starting,
+  Joy-Cons not paired, or the merge error from the engine.
+- The bridge is a **Shizuku daemon**: the merge keeps running when Samsung freezes or kills JoynCon in the background, the app
+  re-attaches to it when reopened, and the merge service rebinds every 5 s if the bridge dies.
+- Status from the engine clears an old error once a Joy-Con is grabbed; a blank engine detail clears "Last error".
+- Version 0.2.0-noroot (versionCode 2), bridge version 20 so Shizuku replaces any older running bridge.
+
+---
+
 ## 0.1.0-root7 — 3 Dec 2026
 
 ### Added

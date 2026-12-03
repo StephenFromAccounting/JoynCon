@@ -21,6 +21,9 @@
 > root engine, a guided configurator, controller profiles, a new interface and themes. Every change is
 > listed in [CHANGELOG.md](CHANGELOG.md), with the full debugging story in [WORKLOG.md](WORKLOG.md).
 
+> **No root?** Use the **`no-root`** branch (0.2.0-noroot): Shizuku only, with a built-in Diagnostics report.
+> The `root-overhaul` branch keeps root mode for rooted phones.
+
 ---
 
 ## Contents

@@ -38,13 +38,20 @@ object BridgeClient {
     private var bindRequested = false
     private var bindRequestedAt = 0L
 
+    /**
+     * daemon(true): the bridge keeps merging when Android kills or freezes this app in the
+     * background (Samsung does this a lot while a game is open). Bump [BRIDGE_VERSION] whenever the
+     * bridge code changes so Shizuku replaces an old running bridge instead of reusing it.
+     */
+    private const val BRIDGE_VERSION = 20
+
     private val userServiceArgs = Shizuku.UserServiceArgs(
         ComponentName("com.eastonseidel.joyncon", UInputBridgeService::class.java.name)
     )
-        .daemon(false)
+        .daemon(true)
         .processNameSuffix("bridge")
         .debuggable(false)
-        .version(1)
+        .version(BRIDGE_VERSION)
 
     private val callback = object : IBridgeCallback.Stub() {
         override fun onDeviceGrabbed(role: String, deviceName: String, rawCodesJson: String) {
@@ -56,10 +63,10 @@ object BridgeClient {
         }
 
         override fun onMergeStateChanged(uinputActive: Boolean, detail: String?) {
-            // The native side reports grab/uinput failures in `detail`; show them instead of dropping them.
+            // The native side reports grab/uinput failures in `detail`; a blank detail means all clear.
             _status.value = _status.value.copy(
                 uinputActive = uinputActive,
-                lastError = detail?.takeIf { it.isNotBlank() } ?: _status.value.lastError,
+                lastError = detail?.takeIf { it.isNotBlank() },
             )
         }
 
@@ -108,6 +115,19 @@ object BridgeClient {
         }
     }
 
+    /**
+     * Connects to an already-running bridge daemon (e.g. one that kept merging after the app was
+     * killed) without starting anything new. Shizuku only reuses a daemon with the same version,
+     * and a bind with no daemon running would start an idle bridge, so only bind when one exists.
+     */
+    fun attachIfRunning(context: Context) {
+        if (bridge != null || ShizukuHelper.state.value != ShizukuState.READY) return
+        val running = runCatching {
+            Shizuku.peekUserService(userServiceArgs, connection)
+        }.getOrDefault(-1)
+        if (running >= 0) bind(context) // -1 = no bridge running
+    }
+
     fun unbind() {
         runCatching { bridge?.destroy() }
         runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
@@ -116,7 +136,25 @@ object BridgeClient {
         _status.value = _status.value.copy(bound = false).released()
     }
 
-    fun scanRawDevices(): String = runCatching { bridge?.scanRawDevices() }.getOrNull() ?: "[]"
+    fun scanRawDevices(): String = runCatching { bridge?.scanRawDevices() }.getOrNull() ?: "{}"
+
+    /** Live engine status JSON, or null when the bridge isn't connected. */
+    fun statusJson(): String? = runCatching { bridge?.statusJson }.getOrNull()
+
+    /** Guided-setup capture lock; the bridge lifts it by itself 10 s after the last call. */
+    fun setCaptureOnly(on: Boolean) {
+        runCatching { bridge?.setCaptureOnly(on) }
+    }
+
+    fun diagnostics(): String? = runCatching { bridge?.diagnostics() }.getOrNull()
+
+    fun readLog(lines: Int = 300): String? = runCatching { bridge?.readLog(lines) }.getOrNull()
+
+    fun clearLog() {
+        runCatching { bridge?.clearLog() }
+    }
+
+    val isBound: Boolean get() = bridge != null
 
     fun startMerge(mappingJson: String): Boolean =
         runCatching { bridge?.startMerge(mappingJson) }.getOrNull() ?: false

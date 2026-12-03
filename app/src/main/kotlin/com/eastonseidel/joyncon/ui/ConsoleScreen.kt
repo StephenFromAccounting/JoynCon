@@ -27,31 +27,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import com.eastonseidel.joyncon.root.RootMain
-import com.eastonseidel.joyncon.root.RootShell
+import com.eastonseidel.joyncon.shizuku.BridgeClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Source(val label: String) { ROOT_LOG("Root log"), STATUS("Status"), LOGCAT("logcat") }
-
-private const val LOG_TAGS = "joyncon_native JoynConRoot UInputBridgeService BridgeClient ShizukuServiceStarter UserServiceManager AndroidRuntime"
+private enum class Source(val label: String) { BRIDGE_LOG("Bridge log"), STATUS("Status"), APP_LOG("App log") }
 
 private suspend fun read(source: Source): String = withContext(Dispatchers.IO) {
-    val viaRoot = when (source) {
-        Source.ROOT_LOG -> RootShell.exec("tail -n 200 /data/local/tmp/joyncon_root.log 2>&1")
-        Source.STATUS -> RootShell.exec("cat ${RootMain.STATUS_FILE} 2>&1")
-        Source.LOGCAT -> RootShell.exec("logcat -d -v time -t 300 -s $LOG_TAGS")
-    }
-    viaRoot ?: when (source) {
-        // Without root an app can still read its OWN log lines.
-        Source.LOGCAT -> runCatching {
+    when (source) {
+        // The bridge runs as shell, so it can read the merge engine's log lines; the app can't.
+        Source.BRIDGE_LOG -> BridgeClient.readLog(300) ?: "The bridge isn't connected. Tap Connect on the Mapping screen first."
+        Source.STATUS -> BridgeClient.statusJson() ?: "The bridge isn't connected."
+        // An app can always read its OWN log lines.
+        Source.APP_LOG -> runCatching {
             val p = ProcessBuilder("logcat", "-d", "-v", "time", "-t", "300").redirectErrorStream(true).start()
             p.inputStream.bufferedReader().readText()
         }.getOrElse { "logcat failed: ${it.message}" }
-        else -> "Needs root (denied or unavailable)."
     }
 }
 
@@ -59,7 +53,7 @@ private suspend fun read(source: Source): String = withContext(Dispatchers.IO) {
 fun ConsoleScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var source by remember { mutableStateOf(Source.ROOT_LOG) }
+    var source by remember { mutableStateOf(Source.BRIDGE_LOG) }
     var auto by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
 
@@ -87,7 +81,7 @@ fun ConsoleScreen() {
             }) { Text("Copy") }
             AppOutlinedButton(onClick = {
                 scope.launch {
-                    if (source == Source.LOGCAT) withContext(Dispatchers.IO) { RootShell.exec("logcat -c") }
+                    if (source == Source.BRIDGE_LOG) withContext(Dispatchers.IO) { BridgeClient.clearLog() }
                     text = ""
                 }
             }) { Text("Clear") }

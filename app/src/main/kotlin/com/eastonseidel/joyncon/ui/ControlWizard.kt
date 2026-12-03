@@ -33,10 +33,12 @@ import com.eastonseidel.joyncon.model.LogicalOutput
 import com.eastonseidel.joyncon.model.MappingEntry
 import com.eastonseidel.joyncon.model.RawCodeType
 import com.eastonseidel.joyncon.model.RemapConfig
-import com.eastonseidel.joyncon.root.RootLauncher
+import com.eastonseidel.joyncon.shizuku.BridgeClient
 import com.eastonseidel.joyncon.ui.theme.LocalJoyConColors
 import com.eastonseidel.joyncon.ui.theme.LocalThemeStyle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import org.json.JSONObject
 
@@ -75,7 +77,7 @@ private val STEPS = listOf(
 private data class Raw(val seq: Long, val role: JoyConRole, val type: RawCodeType, val code: Int, val dir: Int)
 
 private suspend fun readLastRaw(): Raw? = runCatching {
-    val status = RootLauncher.readStatus() ?: return null
+    val status = withContext(Dispatchers.IO) { BridgeClient.statusJson() } ?: return null
     val o = JSONObject(status).getJSONObject("lastRaw")
     Raw(
         seq = o.getLong("seq"),
@@ -106,19 +108,19 @@ fun ControlWizard(current: RemapConfig, onSave: (RemapConfig) -> Unit, onCancel:
 
     // Capture lock: while this screen is open AND visible, the merged controller sends nothing to Android, so
     // B (Back), Home etc. can't close the app or the setup. Re-asserted every 3 s; lifted when setup closes
-    // (Save, Cancel, Back) or the app goes to the background. If the app is killed, root mode lifts it within 2 min.
+    // (Save, Cancel, Back) or the app goes to the background. If the app is killed, the bridge lifts it within 10 s.
     LaunchedEffect(Unit) {
         var locked = false
         while (isActive) {
             val want = AppVisibility.foreground
-            if (want || locked) RootLauncher.setCapture(want)
+            if (want || locked) withContext(Dispatchers.IO) { BridgeClient.setCaptureOnly(want) }
             locked = want
             delay(3_000)
         }
     }
     DisposableEffect(Unit) {
         onDispose {
-            RootLauncher.releaseCaptureAsync()
+            AppVisibility.releaseCaptureAsync()
         }
     }
 
@@ -129,7 +131,7 @@ fun ControlWizard(current: RemapConfig, onSave: (RemapConfig) -> Unit, onCancel:
         while (isActive) {
             val raw = readLastRaw()
             if (raw == null) {
-                message = "Waiting for root merge. Go to Status and tap \"Start root merge\" first."
+                message = "Waiting for the merge. Go back and tap Connect first."
                 delay(1000)
                 continue
             }

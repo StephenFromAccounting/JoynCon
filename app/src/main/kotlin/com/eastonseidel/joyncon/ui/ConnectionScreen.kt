@@ -15,13 +15,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Adb
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BluetoothDisabled
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,28 +27,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.eastonseidel.joyncon.data.AppPrefs
-import com.eastonseidel.joyncon.data.Engine
 import com.eastonseidel.joyncon.data.RemapRepository
 import com.eastonseidel.joyncon.model.ControllerProfile
 import com.eastonseidel.joyncon.model.RemapConfig
 import com.eastonseidel.joyncon.joycon.JoyConIds
-import com.eastonseidel.joyncon.root.RootLauncher
-import com.eastonseidel.joyncon.root.RootState
 import com.eastonseidel.joyncon.service.ConnectionState
 import com.eastonseidel.joyncon.shizuku.BridgeClient
 import com.eastonseidel.joyncon.shizuku.ShizukuHelper
 import com.eastonseidel.joyncon.shizuku.ShizukuState
 import com.eastonseidel.joyncon.ui.theme.LocalJoyConColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-private const val MAGISK_PACKAGE = "com.topjohnwu.magisk"
 
 /** Connection: what the merged controller is pretending to be, the Joy-Cons, and every game controller Android sees. */
 @Composable
@@ -64,16 +59,17 @@ fun ConnectionScreen() {
     }
 }
 
-/** Setup: Wireless ADB (via Shizuku) accessibility bridge, with Root at the bottom. */
+/** Setup: Shizuku (the merge engine), diagnostics, and the buttons-only accessibility bridge fallback. */
 @Composable
 fun SetupScreen() {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        WirelessAdbTab()
-        Text("Root", style = MaterialTheme.typography.titleLarge)
-        RootTab()
+        ShizukuSetup()
+        DiagnosticsCard()
+        Text("Wireless ADB (via Shizuku) accessibility bridge", style = MaterialTheme.typography.titleLarge)
+        BridgeSection()
     }
 }
 
@@ -171,11 +167,11 @@ private fun IdentifierTab() {
     }
 
     SectionCard("Joy-Con kernel codes") {
-        Text("What the root merge reads from each Joy-Con (root mode must be running).", style = MaterialTheme.typography.bodySmall)
+        Text("What the merge reads from each Joy-Con (tap Connect first).", style = MaterialTheme.typography.bodySmall)
         AppButton(onClick = {
             scope.launch {
-                val status = RootLauncher.readStatus()
-                kernel = if (status == null) "Root merge isn't running (or root is denied)." else formatKernel(status)
+                val status = withContext(Dispatchers.IO) { BridgeClient.statusJson() }
+                kernel = if (status == null) "The merge isn't connected. Tap Connect on the Mapping screen first." else formatKernel(status)
             }
         }) { Text("Read kernel codes") }
         kernel?.let {
@@ -206,89 +202,26 @@ private fun formatKernel(status: String): String = runCatching {
     }
 }.getOrElse { "Could not parse status: ${it.message}" }
 
-// ---------------------------------------------------------------- Root
-
-@Composable
-private fun RootTab() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val granted by RootState.granted.collectAsState()
-    val running by RootState.running.collectAsState()
-    var output by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) { RootState.refresh() }
-
-    SectionCard("Root access") {
-        StatusLight(
-            "su granted to JoynCon", granted,
-            detail = when (granted) {
-                null -> "not checked yet"
-                true -> "uid 0 confirmed"
-                false -> "denied or su not available"
-            },
-            iconOn = Icons.Filled.Security,
-        )
-        AppButton(onClick = { scope.launch { RootState.refresh() } }) { Text("Request / re-check root") }
-        if (granted == false) {
-            Text(
-                "Magisk remembers a refused or timed-out prompt. Open Magisk > Superuser, switch JoynCon ON, then tap Request / re-check root.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            val launch = remember { context.packageManager.getLaunchIntentForPackage(MAGISK_PACKAGE) }
-            if (launch != null) AppOutlinedButton(onClick = { context.startActivity(launch) }) { Text("Open Magisk") }
-        }
-    }
-
-    SectionCard("Root merge") {
-        StatusLight("Running", running, iconOn = Icons.Filled.SportsEsports, iconOff = Icons.Filled.SportsEsports)
-        Text("Merges directly as root, no Shizuku. Starting it stops the Shizuku merge.", style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AppButton(onClick = {
-                AppPrefs.setEngine(Engine.ROOT)
-                output = "Starting root merge…"
-                scope.launch { output = EngineControl.startRoot(context) }
-            }) { Text("Start") }
-            AppOutlinedButton(onClick = { scope.launch { output = EngineControl.stopRoot() } }) { Text("Stop") }
-            AppOutlinedButton(onClick = { scope.launch { output = RootLauncher.log() } }) { Text("Log") }
-        }
-        output?.let {
-            SelectionContainer {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = if (it == RootLauncher.ROOT_DENIED) MaterialTheme.colorScheme.error else Color.Unspecified,
-                )
-            }
-        }
-    }
-}
-
 // ---------------------------------------------------------------- Wireless ADB (via Shizuku) accessibility bridge
 
 @Composable
-private fun WirelessAdbTab() {
+private fun ShizukuSetup() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val shizukuState by ShizukuHelper.state.collectAsState()
     val bridgeStatus by BridgeClient.status.collectAsState()
-    var capabilityResult by remember { mutableStateOf<String?>(null) }
+    var output by remember { mutableStateOf<String?>(null) }
     val running = shizukuState != ShizukuState.NOT_INSTALLED && shizukuState != ShizukuState.NOT_RUNNING
 
-    Text(
-        "Wireless ADB (via Shizuku) accessibility bridge",
-        style = MaterialTheme.typography.titleLarge,
-    )
-
-    BridgeSection()
-
-    SectionCard("Shizuku") {
+    SectionCard("Shizuku (merge engine)") {
+        StatusLight("Shizuku installed", shizukuState != ShizukuState.NOT_INSTALLED, iconOn = Icons.Filled.Adb)
         StatusLight("Shizuku running", running, detail = shizukuStateLabel(shizukuState), iconOn = Icons.Filled.Adb)
         StatusLight("Permission granted", shizukuState == ShizukuState.READY)
         StatusLight(
             "Bridge connected", bridgeStatus.bound,
-            detail = if (!bridgeStatus.bound && shizukuState == ShizukuState.READY) "starts with the merge service" else null,
+            detail = if (!bridgeStatus.bound && shizukuState == ShizukuState.READY) "starts when you tap Connect" else null,
         )
+        StatusLight("Merge active", bridgeStatus.uinputActive, iconOn = Icons.Filled.SportsEsports, iconOff = Icons.Filled.SportsEsports)
         when (shizukuState) {
             ShizukuState.NOT_INSTALLED ->
                 AppButton(onClick = { ShizukuHelper.openPlayStore(context) }) { Text("Get Shizuku on Google Play") }
@@ -296,37 +229,63 @@ private fun WirelessAdbTab() {
                 AppButton(onClick = { ShizukuHelper.openShizukuApp(context) }) { Text("Open Shizuku") }
             ShizukuState.RUNNING_NO_PERMISSION, ShizukuState.RUNNING_DENIED ->
                 AppButton(onClick = { ShizukuHelper.requestPermission() }) { Text("Grant Shizuku permission") }
-            ShizukuState.READY ->
-                AppOutlinedButton(onClick = { BridgeClient.bind(context) }) { Text("Reconnect bridge") }
+            ShizukuState.READY -> Unit
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AppButton(onClick = {
-                AppPrefs.setEngine(Engine.SHIZUKU)
-                scope.launch { EngineControl.startShizuku(context) }
-            }) { Text("Start merge") }
-            AppOutlinedButton(onClick = { EngineControl.stopShizuku(context) }) { Text("Stop") }
+                output = "Connecting through Shizuku…"
+                scope.launch { output = EngineControl.start(context) }
+            }) { Text("Connect") }
+            AppOutlinedButton(onClick = { output = EngineControl.stop(context) }) { Text("Disconnect") }
         }
+        output?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         bridgeStatus.lastError?.let { Text("Last error: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
 
-    SectionCard("Capability check") {
-        Text("Needs the bridge connected.", style = MaterialTheme.typography.bodySmall)
-        AppOutlinedButton(onClick = {
-            val (uinput, evdev) = BridgeClient.capabilities()
-            capabilityResult = "uinput writable: $uinput · evdev readable: $evdev"
-        }) { Text("Run check") }
-        capabilityResult?.let { Text(it) }
-    }
-
-    SectionCard("Setup") {
+    SectionCard("How to start Shizuku (no root)") {
         Text(
             "1. Install Shizuku from Google Play.\n" +
-                "2. Start it: rooted phones can use Start (root); otherwise use Wireless debugging " +
-                "(Developer options > Wireless debugging > Pair with pairing code, then enter the code in Shizuku).\n" +
-                "3. Tap Grant Shizuku permission above.\n" +
-                "4. Wireless-debugging mode has to be restarted after every reboot.",
+                "2. Settings > About phone > Software information > tap Build number 7 times (Developer options).\n" +
+                "3. Developer options > Wireless debugging: ON (Wi-Fi must be on).\n" +
+                "4. Open Shizuku > Start via Wireless debugging > Pairing. Then in Wireless debugging tap " +
+                "\"Pair device with pairing code\" and type the code into Shizuku's notification.\n" +
+                "5. In Shizuku tap Start. Then come back here and tap Grant Shizuku permission.\n" +
+                "6. Tap Connect. Pair both Joy-Cons in Bluetooth settings; the merge starts by itself.\n" +
+                "After a reboot, repeat step 5 (Start) - pairing is kept.",
             style = MaterialTheme.typography.bodySmall,
         )
+    }
+}
+
+/** Runs the bridge's self-test (as shell) and shows exactly what works and what doesn't on this phone. */
+@Composable
+private fun DiagnosticsCard() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var report by remember { mutableStateOf<String?>(null) }
+    SectionCard("Diagnostics") {
+        Text("Checks uinput, /dev/input, groups, SELinux and the Joy-Con driver from inside the bridge.", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppButton(onClick = {
+                scope.launch {
+                    report = "Running…"
+                    if (!BridgeClient.isBound) {
+                        BridgeClient.bind(context)
+                        repeat(32) { if (!BridgeClient.isBound) delay(250) }
+                    }
+                    report = withContext(Dispatchers.IO) { BridgeClient.diagnostics() }
+                        ?: "The bridge isn't connected. Check Shizuku is running and permission is granted (above), then try again."
+                }
+            }) { Text("Run diagnostics") }
+            report?.let { r ->
+                AppOutlinedButton(onClick = {
+                    context.getSystemService(android.content.ClipboardManager::class.java)
+                        ?.setPrimaryClip(android.content.ClipData.newPlainText("JoynCon diagnostics", r))
+                    android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Text("Copy") }
+            }
+        }
+        report?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) } }
     }
 }
 

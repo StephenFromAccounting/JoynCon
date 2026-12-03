@@ -889,6 +889,7 @@ void supervisor_loop() {
                 ctx.name = name;
                 ctx.absInfo = absInfo;
                 ctx.rawCodesJson = codesJson;
+                g_last_error.clear(); // an old "not found / denied" message no longer applies
             }
             if (ctx.th.joinable()) ctx.th.join();
             ctx.running = true;

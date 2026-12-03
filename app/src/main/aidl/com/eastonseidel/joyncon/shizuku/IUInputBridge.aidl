@@ -21,4 +21,19 @@ interface IUInputBridge {
     boolean isEvdevReadable();
 
     void destroy();
+
+    /** Live engine status JSON (grabs, uinput, profile, capture lock, lastRaw for guided setup). */
+    String getStatusJson();
+
+    /** Guided-setup capture lock. Must be re-sent at least every 10 s or it lifts by itself. */
+    void setCaptureOnly(boolean on);
+
+    /** Plain-text report of everything that decides whether the merge can work on this phone. */
+    String diagnostics();
+
+    /** The bridge's own log lines (it runs as shell, so the app can't read them itself). */
+    String readLog(int lines);
+
+    /** Clears the log buffer (shell can, the app can't). */
+    void clearLog();
 }

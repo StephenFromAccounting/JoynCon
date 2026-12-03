@@ -25,18 +25,15 @@ enum class AppTheme(val label: String) {
 /** Light or dark version of the chosen theme. */
 enum class ThemeMode(val label: String) { DARK("Dark"), LIGHT("Light"), SYSTEM("Follow phone") }
 
-/** Which engine "Connect" drives. */
-enum class Engine(val label: String) { ROOT("ROOT"), SHIZUKU("SHIZUKU") }
 
 /**
- * Small UI preferences (theme, engine). Kept in SharedPreferences, read synchronously at startup, so
+ * Small UI preferences (theme, light/dark). Kept in SharedPreferences, read synchronously at startup, so
  * the first frame already has the right theme. Changing a value only updates a StateFlow: the
  * activity is never recreated, so no screen or wizard state is lost when the theme changes.
  */
 object AppPrefs {
     private const val FILE = "joyncon_ui"
     private const val KEY_THEME = "theme"
-    private const val KEY_ENGINE = "engine"
     private const val KEY_MODE = "theme_mode"
 
     private var prefs: SharedPreferences? = null
@@ -47,15 +44,12 @@ object AppPrefs {
     private val _mode = MutableStateFlow(ThemeMode.DARK)
     val mode: StateFlow<ThemeMode> = _mode
 
-    private val _engine = MutableStateFlow(Engine.ROOT)
-    val engine: StateFlow<Engine> = _engine
 
     fun init(context: Context) {
         val p = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         prefs = p
         _theme.value = AppTheme.values().firstOrNull { it.name == p.getString(KEY_THEME, null) } ?: AppTheme.METRO12
         _mode.value = ThemeMode.values().firstOrNull { it.name == p.getString(KEY_MODE, null) } ?: ThemeMode.DARK
-        _engine.value = Engine.values().firstOrNull { it.name == p.getString(KEY_ENGINE, null) } ?: Engine.ROOT
     }
 
     fun setTheme(theme: AppTheme) {
@@ -68,8 +62,4 @@ object AppPrefs {
         prefs?.edit()?.putString(KEY_MODE, mode.name)?.apply()
     }
 
-    fun setEngine(engine: Engine) {
-        _engine.value = engine
-        prefs?.edit()?.putString(KEY_ENGINE, engine.name)?.apply()
-    }
 }

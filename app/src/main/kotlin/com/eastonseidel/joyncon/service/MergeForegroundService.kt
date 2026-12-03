@@ -38,6 +38,7 @@ class MergeForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        _running.value = true
         remapRepository = RemapRepository(applicationContext)
         startForeground(NOTIFICATION_ID, buildNotification("Watching for Joy-Cons…"))
 
@@ -56,6 +57,15 @@ class MergeForegroundService : Service() {
         scope.launch {
             ConnectionState.state.collect { applyConnection(it) }
         }
+        // If the bridge dies (Shizuku restarted, phone killed it), bind again so the merge comes back.
+        scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(5_000)
+                if (ShizukuHelper.state.value == ShizukuState.READY && !BridgeClient.status.value.bound) {
+                    BridgeClient.bind(applicationContext)
+                }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -63,6 +73,7 @@ class MergeForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        _running.value = false
         BridgeClient.stopMerge()
         BridgeClient.unbind()
         scope.cancel()
@@ -123,5 +134,8 @@ class MergeForegroundService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 1
+        private val _running = kotlinx.coroutines.flow.MutableStateFlow(false)
+        /** True while the merge service is up (Connect was tapped and not Disconnected). */
+        val running: kotlinx.coroutines.flow.StateFlow<Boolean> = _running
     }
 }

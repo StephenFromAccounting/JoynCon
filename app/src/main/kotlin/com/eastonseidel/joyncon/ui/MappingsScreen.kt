@@ -37,8 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.eastonseidel.joyncon.data.AppPrefs
-import com.eastonseidel.joyncon.data.Engine
 import com.eastonseidel.joyncon.data.MappingJson
 import com.eastonseidel.joyncon.data.RemapRepository
 import com.eastonseidel.joyncon.joycon.DefaultMapping
@@ -51,8 +49,8 @@ import com.eastonseidel.joyncon.model.KernelCodeNames
 import com.eastonseidel.joyncon.model.MappingEntry
 import com.eastonseidel.joyncon.model.RawCodeType
 import com.eastonseidel.joyncon.model.RemapConfig
-import com.eastonseidel.joyncon.root.RootLauncher
 import com.eastonseidel.joyncon.service.ConnectionState
+import com.eastonseidel.joyncon.service.MergeForegroundService
 import com.eastonseidel.joyncon.shizuku.BridgeClient
 import com.eastonseidel.joyncon.ui.theme.LocalJoyConColors
 import kotlinx.coroutines.launch
@@ -61,7 +59,7 @@ import org.json.JSONObject
 private data class DetectedCode(val role: JoyConRole, val type: RawCodeType, val code: Int, val name: String)
 
 /**
- * Main screen: status checklist, engine button (ROOT / SHIZUKU), Connect, the "*" accessibility
+ * Main screen: status checklist, Connect, the "*" accessibility
  * bridge popup, and the mapping editor. While the guided setup runs, [onImmersiveChange] hides the
  * top bar and the menu.
  */
@@ -74,7 +72,6 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
     val connection by ConnectionState.state.collectAsState()
     val bridgeStatus by BridgeClient.status.collectAsState()
     val status = rememberEngineStatus()
-    val engine = status.engine
     val jc = LocalJoyConColors.current
 
     var detected by remember { mutableStateOf<List<DetectedCode>>(emptyList()) }
@@ -86,11 +83,10 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
     DisposableEffect(Unit) { onDispose { onImmersiveChange(false) } }
     BackHandler(enabled = wizardOpen) { wizardOpen = false }
 
-    // Every change goes to both engines: the Shizuku bridge (if bound) and root mode's mapping file.
+    // Saved, then pushed live to the running merge (applied within a few ms).
     fun applyConfig(updated: RemapConfig) {
         scope.launch {
             repo.save(updated)
-            RootLauncher.pushMapping(context, updated)
             BridgeClient.updateMapping(MappingJson.encode(updated))
         }
     }
@@ -140,30 +136,21 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Left: which engine. Tap to switch.
-                AppOutlinedButton(onClick = {
-                    AppPrefs.setEngine(if (engine == Engine.ROOT) Engine.SHIZUKU else Engine.ROOT)
-                    engineMessage = null
-                }) { Text(engine.label, fontWeight = FontWeight.Bold) }
-
+                val serviceRunning by MergeForegroundService.running.collectAsState()
+                val running = mergeActive || serviceRunning
                 AppButton(
                     modifier = Modifier.weight(1f),
                     onClick = {
                         scope.launch {
-                            engineMessage = if (mergeActive) {
-                                if (engine == Engine.ROOT) EngineControl.stopRoot() else { EngineControl.stopShizuku(context); "Shizuku merge stopped" }
+                            engineMessage = if (running) {
+                                EngineControl.stop(context)
                             } else {
-                                if (engine == Engine.ROOT) {
-                                    engineMessage = "Starting root merge…"
-                                    EngineControl.startRoot(context)
-                                } else {
-                                    EngineControl.startShizuku(context)
-                                    "Shizuku merge service started"
-                                }
+                                engineMessage = "Connecting through Shizuku…"
+                                EngineControl.start(context)
                             }
                         }
                     },
-                ) { Text(if (mergeActive) "Disconnect" else "Connect") }
+                ) { Text(if (running) "Disconnect" else "Connect") }
 
                 // "*": accessibility bridge popup.
                 FilledTonalIconButton(onClick = { bridgeDialog = true }) { Text("*", fontWeight = FontWeight.Bold) }
@@ -175,13 +162,13 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
                 Text(
                     msg.lines().takeLast(6).joinToString("\n"),
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (msg == RootLauncher.ROOT_DENIED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground,
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
             }
         }
 
         bridgeStatus.lastError?.let { err ->
-            if (engine == Engine.SHIZUKU) item { Text("Last error: $err", color = MaterialTheme.colorScheme.error) }
+            item { Text("Last error: $err", color = MaterialTheme.colorScheme.error) }
         }
 
         item { HorizontalDivider() }
@@ -211,8 +198,8 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AppOutlinedButton(onClick = {
                         scope.launch {
-                            // Root mode: codes come from the running root merge. Shizuku mode: from the bridge.
-                            val json = if (engine == Engine.ROOT) RootLauncher.readStatus() ?: "{}" else BridgeClient.scanRawDevices()
+                            // From the running merge if there is one (works while grabbed), else a fresh scan.
+                            val json = BridgeClient.statusJson()?.takeIf { it.contains("rawCodes") } ?: BridgeClient.scanRawDevices()
                             detected = parseDetected(json)
                         }
                     }) { Text("Detect raw codes") }
@@ -362,7 +349,7 @@ private fun ProfilePicker(selected: ControllerProfile, onPick: (ControllerProfil
     }
 }
 
-/** Accepts the Shizuku scan format ({"left":{"codes":[…]}}) and the root status format ({"left":{"rawCodes":[…]}}). */
+/** Accepts the Shizuku scan format ({"left":{"codes":[…]}}) and the merge status format ({"left":{"rawCodes":[…]}}). */
 private fun parseDetected(json: String): List<DetectedCode> {
     val result = mutableListOf<DetectedCode>()
     runCatching {
