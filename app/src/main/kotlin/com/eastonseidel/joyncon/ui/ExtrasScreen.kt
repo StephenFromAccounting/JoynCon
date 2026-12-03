@@ -109,6 +109,9 @@ private fun GyroCard() {
         }
         Text(imuLine, style = MaterialTheme.typography.bodySmall)
         LiveGyro()
+        var console by remember { mutableStateOf(false) }
+        AppOutlinedButton(onClick = { console = !console }) { Text(if (console) "Hide gyro console" else "Problems with gyro?") }
+        if (console) GyroConsole()
     }
 }
 
@@ -271,4 +274,63 @@ private fun tagType(ic: Int) = when (ic) {
     4 -> "MIFARE"
     -1 -> "?"
     else -> "IC 0x%02X".format(ic)
+}
+
+/** "Problems with gyro?": live motion data from the engine, Android's side of it, and the fixes. */
+@Composable
+private fun GyroConsole() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    DisposableEffect(Unit) {
+        com.eastonseidel.joyncon.engine.ImuStream.subscribe()
+        onDispose { com.eastonseidel.joyncon.engine.ImuStream.unsubscribe() }
+    }
+    val frame by com.eastonseidel.joyncon.engine.ImuStream.frame.collectAsState()
+    val connected by com.eastonseidel.joyncon.engine.ImuStream.connected.collectAsState()
+    val rate by com.eastonseidel.joyncon.engine.ImuStream.rate.collectAsState()
+    val err by com.eastonseidel.joyncon.engine.ImuStream.error.collectAsState()
+    val kind by Engine.kind.collectAsState()
+    var report by remember { mutableStateOf<String?>(null) }
+
+    fun sideText(name: String, s: com.eastonseidel.joyncon.engine.ImuSide?): String =
+        if (s == null || !s.ok) "$name: no motion node (Joy-Con off, or the kernel gives it no IMU)"
+        else "$name ${if (s.grabbed) "[merged gyro source]" else "[read only]"} #${s.seq}\n" +
+            "  accel m/s²  %+7.2f %+7.2f %+7.2f\n  gyro rad/s  %+7.2f %+7.2f %+7.2f\n  raw  %s".format(
+                s.v[0], s.v[1], s.v[2], s.v[3], s.v[4], s.v[5], s.raw.joinToString(" "))
+    val live = buildString {
+        appendLine("Engine: ${kind?.label ?: "?"} · stream 127.0.0.1:${com.eastonseidel.joyncon.engine.ImuStream.PORT} " +
+            if (connected) "connected, $rate frames/s" else "NOT connected" + (err?.let { " ($it)" } ?: ""))
+        appendLine(sideText("Left ", frame?.left))
+        append(sideText("Right", frame?.right))
+    }
+    SectionCard("Gyro console") {
+        Text(
+            "Twist each Joy-Con: its gyro numbers should jump. If they do but games get nothing, Android isn't giving the " +
+                "merged controller a gyro: use Fix gyro for games (root) or the PS5 / PS3 profile (Shizuku).",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        SelectionContainer { Text(live, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppButton(onClick = {
+                report = "Running…"
+                scope.launch { report = withContext(Dispatchers.IO) { Engine.gyroReport() } ?: "Engine not connected (tap Connect first)." }
+            }) { Text("Full report") }
+            AppOutlinedButton(onClick = {
+                val text = live + "\n\n" + (report ?: "")
+                context.getSystemService(android.content.ClipboardManager::class.java)
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("JoynCon gyro console", text))
+                android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+            }) { Text("Copy") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppButton(enabled = kind == EngineKind.ROOT, onClick = {
+                report = "Writing the layout…"
+                scope.launch { report = withContext(Dispatchers.IO) { Engine.fixGyroLayout() } }
+            }) { Text("Fix gyro for games (root)") }
+            AppOutlinedButton(enabled = kind == EngineKind.ROOT, onClick = {
+                scope.launch { report = withContext(Dispatchers.IO) { Engine.undoGyroLayouts() } }
+            }) { Text("Undo") }
+        }
+        report?.let { SelectionContainer { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) } }
+    }
 }

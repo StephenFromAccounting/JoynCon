@@ -109,6 +109,38 @@ object RootLauncher {
         }
     }
 
+    fun gyroReport(): String = com.eastonseidel.joyncon.shizuku.GyroReport.build { RootShell.exec(it) ?: ROOT_DENIED }
+
+    private const val KL_DIR = "/data/system/devices/keylayout"
+
+    /**
+     * Android reads controller gyro only from "sensor" lines in the key layout. For the current virtual
+     * controller (padId "vvvv:pppp:rrrr" from the engine status), writes a version-specific copy of its
+     * layout into /data/system/devices/keylayout with the six sensor lines added. Version-specific
+     * files win over the system's plain Vendor_..._Product_....kl, so the buttons stay exactly the same.
+     */
+    fun installSensorLayout(padId: String): String {
+        val parts = padId.split(":")
+        if (parts.size != 3 || parts.any { !it.matches(Regex("[0-9a-f]{4}")) }) return "Unknown controller id '$padId' (tap Connect first)."
+        val (v, p, ver) = parts
+        val name = "Vendor_${v}_Product_${p}_Version_${ver}.kl"
+        val srcs = listOf("/odm", "/vendor", "/system").flatMap { root ->
+            listOf("$root/usr/keylayout/Vendor_${v}_Product_${p}_Version_${ver}.kl", "$root/usr/keylayout/Vendor_${v}_Product_${p}.kl")
+        } + "/system/usr/keylayout/Generic.kl"
+        val sensors = (0..5).joinToString("\\n") { i ->
+            "sensor 0x0$i ${if (i < 3) "ACCELEROMETER" else "GYROSCOPE"} ${"XYZ"[i % 3]}"
+        }
+        val cmd = "src=''; for f in ${srcs.joinToString(" ")}; do [ -f \$f ] && src=\$f && break; done; " +
+            "mkdir -p $KL_DIR; t=$KL_DIR/$name; cat \$src > \$t; " +
+            "grep -q '^sensor ' \$t || printf '\\n# Added by JoynCon: controller gyro / accelerometer\\n$sensors\\n' >> \$t; " +
+            "chown system:system $KL_DIR \$t; chmod 775 $KL_DIR; chmod 644 \$t; restorecon -R $KL_DIR 2>/dev/null; " +
+            "echo \"from: \$src\"; echo \"wrote: \$t\"; grep '^sensor' \$t"
+        return RootShell.exec(cmd) ?: ROOT_DENIED
+    }
+
+    fun removeSensorLayouts(): String =
+        RootShell.exec("rm -f $KL_DIR/*.kl && echo removed; ls -l $KL_DIR 2>&1") ?: ROOT_DENIED
+
     /** Doze whitelist + background app-ops, as root. */
     fun keepAlive(packageName: String): String = RootShell.exec(
         "for c in 'cmd deviceidle whitelist +$packageName' 'cmd appops set $packageName RUN_IN_BACKGROUND allow' " +

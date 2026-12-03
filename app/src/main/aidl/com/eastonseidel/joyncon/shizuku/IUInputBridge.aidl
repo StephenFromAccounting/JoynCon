@@ -42,4 +42,7 @@ interface IUInputBridge {
 
     /** Doze whitelist + background app-ops for the given package, so Android doesn't kill it. */
     String keepAlive(String packageName);
+
+    /** Everything about the gyro chain: IMU nodes, what Android made of the virtual controller, layout files. */
+    String gyroReport();
 }

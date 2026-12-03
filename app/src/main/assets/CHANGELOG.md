@@ -26,6 +26,28 @@ Legend: **Added** = new feature · **Changed** = works differently · **Fixed** 
 
 ---
 
+## 0.4.0-joycon — 3 Dec 2026 (branch `joycon-only`)
+
+### Fixed
+- **Why the gyro didn't work:** Android only gives a controller a gyro when its key layout file (.kl) has `sensor` lines.
+  The PS5 (054c:0ce6) and PS3 (054c:0268 v8111) layouts have them; the Joy-Con and Switch Pro layouts don't, so the
+  Joy-Cons themselves and most profiles got no sensor.
+- **3D gyro display now reads the engine directly**: the engine reads BOTH Joy-Cons' motion nodes (the merged one through
+  its own reader, the other with plain non-exclusive reads) and streams them to the app on 127.0.0.1:47011, ~100 times a
+  second, in m/s² and rad/s. Works with root and Shizuku, and no longer pauses the merged controller's gyro.
+
+### Added
+- **Problems with gyro?** (Gyro & NFC): a live console with both Joy-Cons' accel / gyro / raw values, stream rate, which one
+  feeds the merged controller, a **Full report** (kernel motion nodes, what Android made of the virtual controller and
+  its layout file, custom layouts installed) and **Copy**.
+- **Fix gyro for games (root)**: writes a version-specific copy of the current profile's layout with the six sensor lines
+  into /data/system/devices/keylayout (it wins over the system file, buttons unchanged) and restarts the merge so Android
+  reloads it. **Undo** removes them. On Shizuku: use the PS5 or PS3 profile for game gyro.
+- Engine status reports the virtual controller's vendor:product:version (`padId`).
+- Version 0.4.0-joycon (versionCode 8), Shizuku bridge version 23.
+
+---
+
 ## 0.3.4-joycon — 3 Dec 2026 (branch `joycon-only`)
 
 ### Changed

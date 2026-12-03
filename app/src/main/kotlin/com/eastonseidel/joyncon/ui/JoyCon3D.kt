@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -182,43 +183,29 @@ class JoyConOrientation {
     fun recenter() { q = Quat.IDENTITY; lastNs = 0L; refUp = accel?.takeIf { it.len() > 1f }?.norm() }
 }
 
-/** The real Joy-Con of this side as Android sees it, if Android gives it a gyro. */
-private fun joyConSensors(context: Context, side: JoyConSide): Pair<String, SensorManager>? {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
-    val im = context.getSystemService(InputManager::class.java) ?: return null
-    val want = if (side == JoyConSide.LEFT) com.eastonseidel.joyncon.model.JoyConRole.LEFT else com.eastonseidel.joyncon.model.JoyConRole.RIGHT
-    for (id in im.inputDeviceIds) {
-        val d: InputDevice = im.getInputDevice(id) ?: continue
-        if (d.vendorId != JoyConIds.VENDOR_NINTENDO || JoyConIds.roleFor(d.productId) != want) continue
-        val sm = d.sensorManager
-        if (sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null) return d.name to sm
-    }
-    return null
-}
-
-/** Follows one Joy-Con's own gyro + accelerometer. Returns the device name, or null if none. */
+/**
+ * Feeds both orientations from the engine's own motion stream (one Joy-Con each), so they turn
+ * independently. Returns the latest frame (null until the engine is streaming).
+ */
 @Composable
-fun rememberJoyConMotion(side: JoyConSide, orientation: JoyConOrientation, refreshKey: Int): String? {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var name by remember { mutableStateOf<String?>(null) }
-    DisposableEffect(refreshKey) {
-        val found = joyConSensors(context, side)
-        name = found?.first
-        val sm = found?.second
-        val listener = object : SensorEventListener {
-            override fun onSensorChanged(e: SensorEvent) {
-                when (e.sensor.type) {
-                    Sensor.TYPE_GYROSCOPE -> orientation.onGyro(e.values, e.timestamp)
-                    Sensor.TYPE_ACCELEROMETER -> orientation.onAccel(e.values)
-                }
+fun rememberJoyConMotion(left: JoyConOrientation, right: JoyConOrientation): com.eastonseidel.joyncon.engine.ImuFrame? {
+    val frame by com.eastonseidel.joyncon.engine.ImuStream.frame.collectAsState()
+    DisposableEffect(left, right) {
+        var lastL = -1L; var lastR = -1L
+        val listener: (com.eastonseidel.joyncon.engine.ImuFrame) -> Unit = { f ->
+            if (f.left.ok && f.left.seq != lastL) {
+                lastL = f.left.seq
+                left.onAccel(f.left.v.copyOfRange(0, 3)); left.onGyro(f.left.v.copyOfRange(3, 6), f.atNs)
             }
-            override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+            if (f.right.ok && f.right.seq != lastR) {
+                lastR = f.right.seq
+                right.onAccel(f.right.v.copyOfRange(0, 3)); right.onGyro(f.right.v.copyOfRange(3, 6), f.atNs)
+            }
         }
-        sm?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let { sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) }
-        sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) }
-        onDispose { runCatching { sm?.unregisterListener(listener) } }
+        com.eastonseidel.joyncon.engine.ImuStream.subscribe(listener)
+        onDispose { com.eastonseidel.joyncon.engine.ImuStream.unsubscribe(listener) }
     }
-    return name
+    return frame
 }
 
 /** Draws one Joy-Con at [orientation], in 8-bit (low-res, blocky) or outline style. */

@@ -167,6 +167,20 @@ object Engine {
         else BridgeClient.nfcScan(timeoutMs, readData)
             ?: "{\"ok\":false,\"error\":\"The Shizuku bridge isn't running. Tap Connect first. (NFC also needs root.)\",\"log\":[]}"
 
+    fun gyroReport(): String? = if (isRoot) RootLauncher.gyroReport() else BridgeClient.gyroReport()
+
+    /** Root only: give the current controller profile a gyro in Android (see RootLauncher.installSensorLayout). */
+    fun fixGyroLayout(): String {
+        if (!isRoot) return "Needs root: Android's layout folder can't be written by Shizuku. Use the PS5 or PS3 profile for game gyro instead."
+        val padId = statusJson()?.let { runCatching { JSONObject(it).optString("padId") }.getOrNull() }.orEmpty()
+        val out = RootLauncher.installSensorLayout(padId)
+        // Android reads layouts when a device appears: rebuild the virtual controller (the service brings it back).
+        stopMerge()
+        return out + "\n\nRestarting the merge so Android reloads the layout (a few seconds)."
+    }
+
+    fun undoGyroLayouts(): String = if (isRoot) RootLauncher.removeSensorLayouts().also { stopMerge() } else "Nothing to undo without root."
+
     /** Asks the active engine to stop Android from sleeping/killing JoynCon. Null if no engine can. */
     fun keepAlive(): String? =
         if (isRoot) RootLauncher.keepAlive(app.packageName) else BridgeClient.keepAlive(app.packageName)

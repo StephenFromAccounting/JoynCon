@@ -27,6 +27,10 @@
 #include <chrono>
 #include <fstream>
 #include <iomanip>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <csignal>
 
 #define LOG_TAG "joyncon_native"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -844,6 +848,35 @@ void imu_forward(const struct input_event &in) {
 
 DeviceCtx g_imu;
 
+// ---- Raw motion data of BOTH Joy-Cons, for the app's own 3D view / gyro console ----
+// Filled by imu_reader_loop for the Joy-Con the merge has grabbed, and by the monitor thread (plain,
+// non-exclusive reads) for the other one. Streamed to the app over 127.0.0.1:IMU_PORT.
+constexpr int IMU_PORT = 47011;
+struct ImuRaw {
+    std::atomic<int> v[6];
+    std::atomic<int> res[6];
+    std::atomic<long> seq{0};
+    std::atomic<bool> present{false};
+};
+ImuRaw g_imuRaw[2];
+std::atomic<bool> g_imu_threads{false};
+
+void imu_store(int role, const struct input_event &ev) {
+    if (role < 0 || role > 1 || ev.type != EV_ABS) {
+        if (role >= 0 && role <= 1 && ev.type == EV_SYN) g_imuRaw[role].seq++;
+        return;
+    }
+    for (int i = 0; i < 6; i++) if (IMU_AXES[i] == ev.code) { g_imuRaw[role].v[i] = ev.value; break; }
+}
+
+void imu_store_res(int role, int fd) {
+    for (int i = 0; i < 6; i++) {
+        struct input_absinfo a{};
+        if (ioctl(fd, EVIOCGABS(IMU_AXES[i]), &a) >= 0) g_imuRaw[role].res[i] = a.resolution;
+    }
+    g_imuRaw[role].present = true;
+}
+
 void imu_reader_loop(DeviceCtx *ctx) {
     while (ctx->running.load()) {
         int fd = ctx->fd.load();
@@ -858,6 +891,7 @@ void imu_reader_loop(DeviceCtx *ctx) {
         struct input_event ev{};
         while (read(fd, &ev, sizeof(ev)) == (ssize_t) sizeof(ev)) {
             if (ev.type == EV_ABS || ev.type == EV_MSC || ev.type == EV_SYN) imu_forward(ev);
+            imu_store(g_imu_role.load(), ev);
         }
     }
     {
@@ -920,10 +954,103 @@ void supervise_imu() {
         g_imu.name = name;
     }
     g_imu_role = wantRole;
+    imu_store_res(wantRole, fd);
     create_imu_uinput();
     g_imu.running = true;
     g_imu.th = std::thread(imu_reader_loop, &g_imu);
     LOGI("Gyro source: %s", name.c_str());
+}
+
+/** Reads whichever Joy-Con IMU nodes the merge hasn't grabbed (plain reads, nothing exclusive). */
+void imu_monitor_loop() {
+    int fds[2] = {-1, -1};
+    long lastScan = 0;
+    while (g_imu_threads.load()) {
+        long now = (long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (now - lastScan > 1000) {
+            lastScan = now;
+            for (int role = 0; role < 2; role++) {
+                if (fds[role] >= 0) continue;
+                int fd = -1; std::string name;
+                if (try_open_imu(role, fd, name)) { fds[role] = fd; imu_store_res(role, fd); LOGI("IMU monitor: %s", name.c_str()); }
+            }
+        }
+        struct pollfd p[2];
+        int n = 0, map[2];
+        for (int role = 0; role < 2; role++) if (fds[role] >= 0) { p[n].fd = fds[role]; p[n].events = POLLIN; p[n].revents = 0; map[n] = role; n++; }
+        if (n == 0) { usleep(200 * 1000); continue; }
+        if (poll(p, n, 100) <= 0) continue;
+        for (int i = 0; i < n; i++) {
+            int role = map[i];
+            if (p[i].revents & (POLLHUP | POLLERR | POLLNVAL)) { close(fds[role]); fds[role] = -1; g_imuRaw[role].present = false; continue; }
+            if (!(p[i].revents & POLLIN)) continue;
+            struct input_event ev{};
+            while (read(fds[role], &ev, sizeof(ev)) == (ssize_t) sizeof(ev)) {
+                if (g_imu_role.load() != role) imu_store(role, ev); // the grabbed one is stored by its reader
+            }
+        }
+    }
+    for (int fd : fds) if (fd >= 0) close(fd);
+}
+
+/** accel -> m/s^2, gyro -> rad/s, using the driver's resolution (units per g / per deg/s). */
+void imu_si(int role, double out[6]) {
+    for (int i = 0; i < 6; i++) {
+        double raw = g_imuRaw[role].v[i].load();
+        double res = g_imuRaw[role].res[i].load();
+        if (i < 3) out[i] = res > 0 ? raw / res * 9.80665 : raw / 4096.0 * 9.80665;
+        else out[i] = res > 0 ? raw / res * (M_PI / 180.0) : raw / 14.247 * (M_PI / 180.0) / 1000.0;
+    }
+}
+
+/** 127.0.0.1 only: one line of JSON per ~10 ms to whoever connects (the app). */
+void imu_server_loop() {
+    signal(SIGPIPE, SIG_IGN);
+    int srv = socket(AF_INET, SOCK_STREAM, 0);
+    if (srv < 0) { LOGE("IMU stream: socket failed: %s", strerror(errno)); return; }
+    int one = 1;
+    setsockopt(srv, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(IMU_PORT);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(srv, (struct sockaddr *) &addr, sizeof(addr)) < 0 || listen(srv, 2) < 0) {
+        LOGE("IMU stream: bind/listen :%d failed: %s", IMU_PORT, strerror(errno));
+        close(srv);
+        return;
+    }
+    LOGI("IMU stream listening on 127.0.0.1:%d", IMU_PORT);
+    while (g_imu_threads.load()) {
+        struct pollfd pa{srv, POLLIN, 0};
+        if (poll(&pa, 1, 500) <= 0) continue;
+        int c = accept(srv, nullptr, nullptr);
+        if (c < 0) continue;
+        while (g_imu_threads.load()) {
+            std::ostringstream o;
+            o << std::fixed << std::setprecision(4) << "{";
+            for (int role = 0; role < 2; role++) {
+                double v[6]; imu_si(role, v);
+                o << (role ? ",\"r\":" : "\"l\":") << "{\"ok\":" << (g_imuRaw[role].present.load() ? "true" : "false")
+                  << ",\"seq\":" << g_imuRaw[role].seq.load() << ",\"grab\":" << (g_imu_role.load() == role ? "true" : "false") << ",\"v\":[";
+                for (int i = 0; i < 6; i++) o << (i ? "," : "") << v[i];
+                o << "],\"raw\":[";
+                for (int i = 0; i < 6; i++) o << (i ? "," : "") << g_imuRaw[role].v[i].load();
+                o << "]}";
+            }
+            o << "}\n";
+            std::string line = o.str();
+            if (send(c, line.data(), line.size(), MSG_NOSIGNAL) < 0) break;
+            usleep(10 * 1000);
+        }
+        close(c);
+    }
+    close(srv);
+}
+
+void start_imu_threads() {
+    if (g_imu_threads.exchange(true)) return;
+    std::thread(imu_monitor_loop).detach();
+    std::thread(imu_server_loop).detach();
 }
 
 const char *gyro_label(int src) { return src == G_OFF ? "OFF" : src == G_LEFT ? "LEFT" : "RIGHT"; }
@@ -1391,6 +1518,7 @@ Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeStartMerge(JNIEn
     if (!g_supervisor_running.exchange(true)) {
         g_supervisor_thread = std::thread(supervisor_loop);
     }
+    start_imu_threads();
     return JNI_TRUE;
 }
 
@@ -1487,6 +1615,11 @@ Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeGetStatusJson(JN
         out << "\"uinputActive\":" << (g_uinput_active.load() ? "true" : "false") << ",";
         out << "\"detail\":\"" << json_escape(g_last_error) << "\",";
         out << "\"profile\":\"" << profile_label(g_cur_profile.load()) << "\",";
+        {
+            char pid[32];
+            snprintf(pid, sizeof(pid), "%04x:%04x:%04x", g_pad_id.vendor, g_pad_id.product, g_pad_id.version);
+            out << "\"padId\":\"" << pid << "\",";
+        }
         out << "\"captureLock\":" << (g_capture_only.load() ? "true" : "false") << ",";
         out << "\"ps5Fallback\":" << (g_cur_fallback.load() ? "true" : "false") << ",";
         bool imuVirtual;

@@ -43,7 +43,7 @@ object BridgeClient {
      * background (Samsung does this a lot while a game is open). Bump [BRIDGE_VERSION] whenever the
      * bridge code changes so Shizuku replaces an old running bridge instead of reusing it.
      */
-    private const val BRIDGE_VERSION = 22
+    private const val BRIDGE_VERSION = 23
 
     /** applicationId of this build (app/build.gradle.kts). The Kotlin package stays com.eastonseidel.joyncon. */
     const val APP_ID = "com.joyncon.ts_jconly"
@@ -174,6 +174,8 @@ object BridgeClient {
     val isBound: Boolean get() = bridge != null
 
     fun nfcScan(timeoutMs: Int, readData: Boolean): String? = runCatching { bridge?.nfcScan(timeoutMs, readData) }.getOrNull()
+
+    fun gyroReport(): String? = runCatching { bridge?.gyroReport() }.getOrNull()
 
     fun keepAlive(packageName: String): String? = runCatching { bridge?.keepAlive(packageName) }.getOrNull()
 

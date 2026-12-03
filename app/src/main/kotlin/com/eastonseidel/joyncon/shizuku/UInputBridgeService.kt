@@ -119,6 +119,8 @@ class UInputBridgeService : IUInputBridge.Stub() {
         ).joinToString("\n") { "$it -> " + sh("$it 2>&1").ifBlank { "ok" } }
     }
 
+    override fun gyroReport(): String = GyroReport.build { sh(it) }
+
     override fun clearLog() {
         sh("logcat -c")
     }

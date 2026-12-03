@@ -404,59 +404,30 @@ private fun NfcTest() {
 }
 
 /**
- * Two 3D Joy-Cons, each turned by ITS OWN Joy-Con's gyro and accelerometer (not the merged one), so
- * they move independently. While "Each on its own" is on, the engine stops taking one Joy-Con's
- * motion sensor for the merged controller (gyro set to Off), so Android can hand both to this screen;
- * the previous gyro setting comes back when it's switched off or the screen closes.
+ * Two 3D Joy-Cons, each turned by its own Joy-Con's gyro + accelerometer from the engine's motion
+ * stream, so they move independently and the merged controller's gyro keeps working for games.
  */
 @Composable
 fun JoyCons3DCard() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val repo = androidx.compose.runtime.remember { com.eastonseidel.joyncon.data.RemapRepository(context.applicationContext) }
-    var independent by androidx.compose.runtime.remember { mutableStateOf(true) }
     var style by androidx.compose.runtime.remember { mutableStateOf(ModelStyle.PIXEL) }
-    var refresh by androidx.compose.runtime.remember { mutableStateOf(0) }
     val left = androidx.compose.runtime.remember { JoyConOrientation() }
     val right = androidx.compose.runtime.remember { JoyConOrientation() }
     var invX by androidx.compose.runtime.remember { mutableStateOf(false) }
     var invY by androidx.compose.runtime.remember { mutableStateOf(false) }
     var invZ by androidx.compose.runtime.remember { mutableStateOf(false) }
     for (o in listOf(left, right)) { o.invertX = invX; o.invertY = invY; o.invertZ = invZ }
-
-    androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(3_000); refresh++ } }
-
-    // Free both Joy-Cons' motion sensors from the merge while independent mode is on.
-    DisposableEffect(independent) {
-        val app = context.applicationContext
-        var saved: com.eastonseidel.joyncon.model.RemapConfig? = null
-        val job = if (independent) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            val cfg = repo.configFlow.first()
-            saved = cfg
-            com.eastonseidel.joyncon.engine.Engine.updateMapping(com.eastonseidel.joyncon.data.MappingJson.encode(cfg.copy(gyro = "OFF")))
-        } else null
-        onDispose {
-            job?.cancel()
-            val back = saved
-            if (independent) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                val cfg = back ?: com.eastonseidel.joyncon.data.RemapRepository(app).configFlow.first()
-                com.eastonseidel.joyncon.engine.Engine.updateMapping(com.eastonseidel.joyncon.data.MappingJson.encode(cfg))
-            }
-        }
-    }
-
-    val leftName = rememberJoyConMotion(JoyConSide.LEFT, left, refresh)
-    val rightName = rememberJoyConMotion(JoyConSide.RIGHT, right, refresh)
+    val frame = rememberJoyConMotion(left, right)
     val outlineColor = MaterialTheme.colorScheme.onSurface
 
     SectionCard("3D gyro display (each Joy-Con on its own gyro)") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 JoyCon3DView(JoyConSide.LEFT, left, style, Modifier.fillMaxWidth(), outlineColor)
-                Text(if (leftName != null) "(L) live" else "(L) no gyro", style = MaterialTheme.typography.labelSmall)
+                Text(if (frame?.left?.ok == true) "(L) live" else "(L) no gyro", style = MaterialTheme.typography.labelSmall)
             }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 JoyCon3DView(JoyConSide.RIGHT, right, style, Modifier.fillMaxWidth(), outlineColor)
-                Text(if (rightName != null) "(R) live" else "(R) no gyro", style = MaterialTheme.typography.labelSmall)
+                Text(if (frame?.right?.ok == true) "(R) live" else "(R) no gyro", style = MaterialTheme.typography.labelSmall)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -465,26 +436,14 @@ fun JoyCons3DCard() {
                 Text(if (style == ModelStyle.PIXEL) "Outline" else "8-bit")
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Each on its own", Modifier.weight(1f))
-            androidx.compose.material3.Switch(checked = independent, onCheckedChange = { independent = it })
-        }
-        Text(
-            if (independent) "The merged controller's gyro is paused while this is on, so both Joy-Cons can be read separately."
-            else "Off: the engine keeps one Joy-Con's gyro for games; that Joy-Con's model may stop moving.",
-            style = MaterialTheme.typography.bodySmall,
-        )
         Text("If a twist turns the model the wrong way, flip that axis:", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AppOutlinedButton(onClick = { invX = !invX }) { Text("X " + if (invX) "flipped" else "normal") }
             AppOutlinedButton(onClick = { invY = !invY }) { Text("Y " + if (invY) "flipped" else "normal") }
             AppOutlinedButton(onClick = { invZ = !invZ }) { Text("Z " + if (invZ) "flipped" else "normal") }
         }
-        if (leftName == null || rightName == null) {
-            Text(
-                "A model that says \"no gyro\" isn't getting motion data: pair that Joy-Con, keep \"Each on its own\" on, and wait a few seconds.",
-                style = MaterialTheme.typography.bodySmall,
-            )
+        if (frame == null) {
+            Text("No motion stream from the engine yet: tap Connect (root or Shizuku) with both Joy-Cons paired.", style = MaterialTheme.typography.bodySmall)
         }
     }
 }
