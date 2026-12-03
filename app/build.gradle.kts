@@ -23,8 +23,8 @@ android {
         applicationId = "com.eastonseidel.joyncon"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3.0-joycon"
+        versionCode = 4
+        versionName = "0.3.1-joycon"
 
         externalNativeBuild {
             cmake {

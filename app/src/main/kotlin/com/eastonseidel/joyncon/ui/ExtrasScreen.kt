@@ -167,42 +167,100 @@ private fun findGyroController(context: Context): Pair<InputDevice, SensorManage
 
 @Composable
 private fun NfcCard() {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val kind by Engine.kind.collectAsState()
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
+    var amiibo by remember { mutableStateOf<com.eastonseidel.joyncon.amiibo.AmiiboInfo?>(null) }
+    var dump by remember { mutableStateOf<ByteArray?>(null) }
+    var uid by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf<String?>(null) }
     var log by remember { mutableStateOf("") }
 
-    SectionCard("NFC (right Joy-Con) — experimental") {
+    SectionCard("Amiibo / NFC (right Joy-Con) — experimental") {
         Text(
-            "Reads the tag ID of an amiibo / NFC tag held on the right Joy-Con's stick. Root only: it talks to the " +
-                "Joy-Con's raw HID channel, which Android keeps closed to Shizuku. While it reads (up to 10 s) the " +
-                "gyro pauses; everything goes back to normal afterwards.",
+            "Tap Read, then hold the amiibo on the right Joy-Con's stick until it says done (a few seconds). " +
+                "It reads the tag ID and the whole amiibo (540 bytes), names it, and can save a .bin backup. " +
+                "Root only: it uses the Joy-Con's raw HID channel, which Android keeps closed to Shizuku. " +
+                "The gyro pauses while it reads.",
             style = MaterialTheme.typography.bodySmall,
         )
         if (kind != EngineKind.ROOT) {
-            Text("Current engine is ${kind?.label ?: "not chosen"}; NFC will most likely say it needs root.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Text("Current engine is ${kind?.label ?: "not chosen"}; this will most likely say it needs root.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
-        AppButton(enabled = !busy, onClick = {
-            busy = true
-            result = "Hold the tag on the right stick now…"
-            log = ""
-            scope.launch {
-                val json = withContext(Dispatchers.IO) { Engine.nfcScan(10_000) }
-                runCatching {
-                    val o = JSONObject(json)
-                    result = if (o.optBoolean("ok")) {
-                        "Tag found\nUID ${o.optString("uid")}\nType ${tagType(o.optInt("tagIc", -1))}"
-                    } else {
-                        "No tag: ${o.optString("error")}"
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppButton(enabled = !busy, onClick = {
+                busy = true
+                result = "Hold the amiibo on the right stick now…"
+                amiibo = null; dump = null; saved = null; log = ""
+                scope.launch {
+                    val json = withContext(Dispatchers.IO) { Engine.nfcScan(10_000, readData = true) }
+                    runCatching {
+                        val o = JSONObject(json)
+                        val arr = o.optJSONArray("log")
+                        log = (0 until (arr?.length() ?: 0)).joinToString("\n") { arr!!.optString(it) }
+                        if (!o.optBoolean("ok")) {
+                            result = "No tag: ${o.optString("error")}"
+                            return@runCatching
+                        }
+                        uid = o.optString("uid")
+                        val type = tagType(o.optInt("tagIc", -1))
+                        val hex = o.optString("data")
+                        if (hex.length != 1080) {
+                            result = "Tag $uid ($type)\nCouldn't read the whole tag: ${o.optString("error").ifBlank { "no data" }}"
+                            return@runCatching
+                        }
+                        val bytes = com.eastonseidel.joyncon.amiibo.Amiibo.hexToBytes(hex)
+                        dump = bytes
+                        val id = com.eastonseidel.joyncon.amiibo.Amiibo.idOf(bytes)
+                        if (id == null) {
+                            result = "Tag $uid ($type), 540 bytes read, but it isn't an amiibo."
+                        } else {
+                            result = "Read done."
+                            amiibo = withContext(Dispatchers.IO) { com.eastonseidel.joyncon.amiibo.Amiibo.identify(context, id) }
+                        }
+                    }.onFailure { result = "Unreadable result: ${json.take(300)}" }
+                    busy = false
+                }
+            }) { Text(if (busy) "Reading…" else "Read amiibo") }
+            dump?.let { bytes ->
+                AppOutlinedButton(onClick = {
+                    scope.launch {
+                        saved = withContext(Dispatchers.IO) {
+                            runCatching { "Saved to " + com.eastonseidel.joyncon.amiibo.Amiibo.save(context, bytes, amiibo?.name, uid) }
+                                .getOrElse { "Save failed: ${it.message}" }
+                        }
                     }
-                    val arr = o.optJSONArray("log")
-                    log = (0 until (arr?.length() ?: 0)).joinToString("\n") { arr!!.optString(it) }
-                }.onFailure { result = "Unreadable result: $json" }
-                busy = false
+                }) { Text("Save .bin") }
             }
-        }) { Text(if (busy) "Scanning…" else "Scan tag") }
+        }
         result?.let { Text(it, fontWeight = FontWeight.SemiBold) }
+        amiibo?.let { a ->
+            Text(a.name ?: "Unknown amiibo (name list not downloaded yet, or a new release)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                listOfNotNull(
+                    "ID ${a.idHex}",
+                    "UID $uid",
+                    a.type,
+                    a.character?.let { "Character: $it" },
+                    a.gameSeries?.let { "Game series: $it" },
+                    a.amiiboSeries?.let { "Amiibo series: $it" },
+                ).joinToString("\n"),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (a.name == null) {
+                AppOutlinedButton(onClick = {
+                    scope.launch {
+                        amiibo = withContext(Dispatchers.IO) {
+                            com.eastonseidel.joyncon.amiibo.Amiibo.database(context, refresh = true)
+                            com.eastonseidel.joyncon.amiibo.Amiibo.identify(context, a.idHex)
+                        }
+                    }
+                }) { Text("Download name list and retry") }
+            }
+        }
+        saved?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (log.isNotBlank()) SelectionContainer { Text(log, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
     }
 }

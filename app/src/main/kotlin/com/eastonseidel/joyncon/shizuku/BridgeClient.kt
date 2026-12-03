@@ -43,7 +43,7 @@ object BridgeClient {
      * background (Samsung does this a lot while a game is open). Bump [BRIDGE_VERSION] whenever the
      * bridge code changes so Shizuku replaces an old running bridge instead of reusing it.
      */
-    private const val BRIDGE_VERSION = 21
+    private const val BRIDGE_VERSION = 22
 
     private val userServiceArgs = Shizuku.UserServiceArgs(
         ComponentName("com.eastonseidel.joyncon", UInputBridgeService::class.java.name)
@@ -170,7 +170,7 @@ object BridgeClient {
 
     val isBound: Boolean get() = bridge != null
 
-    fun nfcScan(timeoutMs: Int): String? = runCatching { bridge?.nfcScan(timeoutMs) }.getOrNull()
+    fun nfcScan(timeoutMs: Int, readData: Boolean): String? = runCatching { bridge?.nfcScan(timeoutMs, readData) }.getOrNull()
 
     fun keepAlive(packageName: String): String? = runCatching { bridge?.keepAlive(packageName) }.getOrNull()
 

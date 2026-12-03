@@ -103,7 +103,7 @@ class UInputBridgeService : IUInputBridge.Stub() {
     )
 
     /** Reads an NFC tag on the right Joy-Con. Needs /dev/hidraw access, i.e. root; as shell it explains why not. */
-    override fun nfcScan(timeoutMs: Int): String = NfcNative.scanOnce(timeoutMs)
+    override fun nfcScan(timeoutMs: Int, readData: Boolean): String = NfcNative.scanOnce(timeoutMs, readData)
 
     /**
      * Stops Android from putting JoynCon to sleep: Doze whitelist + background-run app-ops. Both are

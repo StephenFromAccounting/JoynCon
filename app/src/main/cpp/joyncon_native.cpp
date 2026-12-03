@@ -1054,13 +1054,48 @@ std::string hex(const uint8_t *d, int n, char sep) {
     return o.str();
 }
 
-std::string scan(int timeoutMs) {
+/**
+ * Reads the whole NTAG215 (540 bytes = an amiibo) on the tag that was just detected. The MCU sends it
+ * in two 0x3a "NFC data" reports: fragment 1 carries bytes 0-244 at report offset 116, fragment 2
+ * bytes 245-539 at offset 56 (hidraw offsets, report ID included). Then the IC reports "read finished".
+ */
+bool read_ntag215(Reader &rd, uint8_t out[540], std::string &err) {
+    rd.mcuNfc(0x04, {0x00, 0x00, 0x08, 0x00});
+    usleep(50 * 1000);
+    // 0x06 = read NTAG: last packet, 19-byte payload, 0xd0, UID length 7 + any UID, all NTAG types,
+    // 3 page ranges: 0x00-0x3b, 0x3c-0x77, 0x78-0x86 (135 pages).
+    rd.mcuNfc(0x06, {0x00, 0x00, 0x08, 0x13, 0xd0, 0x07, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x03,
+                     0x00, 0x3b, 0x3c, 0x77, 0x78, 0x86, 0x00, 0x00});
+    bool got1 = false, got2 = false;
+    auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(4000);
+    auto nextKeep = std::chrono::steady_clock::now();
+    uint8_t r[512];
+    while (std::chrono::steady_clock::now() < end) {
+        if (std::chrono::steady_clock::now() >= nextKeep) {
+            rd.mcuNfc(0x04, {0x00, 0x00, 0x08, 0x00}); // keep-alive so the MCU keeps sending fragments
+            nextKeep += std::chrono::milliseconds(100);
+        }
+        int n = rd.readReport(r, sizeof(r), 20);
+        if (n < 57 || r[0] != 0x31) continue;
+        if (r[49] == 0x3a && r[52] == 0x01 && n >= 116 + 245) { memcpy(out, r + 116, 245); got1 = true; }
+        else if (r[49] == 0x3a && r[52] == 0x02 && n >= 56 + 295) { memcpy(out + 245, r + 56, 295); got2 = true; }
+        else if (r[49] == 0x2a && r[56] == 0x04 && got1 && got2) return true; // read finished
+        else if (r[49] == 0x2a && r[56] == 0x07) { err = "NFC read error 0x" + hex(&r[50], 1, 0); return false; }
+    }
+    if (got1 && got2) return true; // data is complete even if "finished" was missed
+    err = std::string("Tag read timed out (") + (got1 ? "got part 1, " : "") + (got2 ? "got part 2, " : "") + "keep the tag still on the stick)";
+    return false;
+}
+
+std::string scan(int timeoutMs, bool readData) {
     Reader rd;
     std::string path, uid, err;
     int tagIc = -1;
+    std::string dataHex;
     auto result = [&](bool ok) {
         std::ostringstream o;
         o << "{\"ok\":" << (ok ? "true" : "false") << ",\"uid\":\"" << uid << "\",\"tagIc\":" << tagIc
+          << ",\"data\":\"" << dataHex << "\""
           << ",\"hidraw\":\"" << json_escape(path) << "\",\"error\":\"" << json_escape(err) << "\",\"log\":[";
         for (size_t i = 0; i < rd.log.size(); i++) o << (i ? "," : "") << "\"" << json_escape(rd.log[i]) << "\"";
         o << "]}";
@@ -1105,6 +1140,17 @@ std::string scan(int timeoutMs) {
             }
         }
         if (!ok && err.empty()) err = "No tag seen within " + std::to_string(timeoutMs / 1000) + " s";
+        if (ok && readData) {
+            uint8_t ntag[540] = {0};
+            std::string readErr;
+            if (read_ntag215(rd, ntag, readErr)) {
+                dataHex = hex(ntag, 540, 0);
+                rd.log.push_back("read 540 bytes (NTAG215)");
+            } else {
+                err = readErr; // tag ID is still reported
+                rd.log.push_back("full read failed: " + readErr);
+            }
+        }
     } while (false);
     // Always put the Joy-Con back the way hid-nintendo left it.
     rd.mcuNfc(0x02, {0x00, 0x00, 0x08, 0x00}); usleep(50 * 1000);
@@ -1421,8 +1467,8 @@ Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeIsEvdevReadable(
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_eastonseidel_joyncon_shizuku_NfcNative_scan(JNIEnv *env, jobject, jint timeoutMs) {
-    std::string r = nfc::scan(timeoutMs < 1000 ? 1000 : (int) timeoutMs);
+Java_com_eastonseidel_joyncon_shizuku_NfcNative_scan(JNIEnv *env, jobject, jint timeoutMs, jboolean readData) {
+    std::string r = nfc::scan(timeoutMs < 1000 ? 1000 : (int) timeoutMs, readData == JNI_TRUE);
     return env->NewStringUTF(r.c_str());
 }
 

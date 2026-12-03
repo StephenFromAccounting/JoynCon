@@ -49,7 +49,7 @@ object RootMain {
         // One-shot NFC read: `RootMain --nfc <timeoutMs>` prints the result JSON and exits. It runs in
         // its own process so the merge daemon keeps going while the right Joy-Con is being read.
         if (args.getOrNull(0) == "--nfc") {
-            println(com.eastonseidel.joyncon.shizuku.NfcNative.scanOnce(args.getOrNull(1)?.toIntOrNull() ?: 10_000))
+            println(com.eastonseidel.joyncon.shizuku.NfcNative.scanOnce(args.getOrNull(1)?.toIntOrNull() ?: 10_000, args.contains("--read")))
             return
         }
         val mappingFile = args.getOrNull(0)?.let { File(it) }

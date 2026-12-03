@@ -6,12 +6,12 @@ package com.eastonseidel.joyncon.shizuku
  * bridge, which would kill a running Shizuku bridge.
  */
 object NfcNative {
-    /** Result JSON: {ok, uid, tagIc, hidraw, error, log[]}. Blocks for up to [timeoutMs]. */
-    fun scanOnce(timeoutMs: Int): String {
+    /** Result JSON: {ok, uid, tagIc, data (540-byte NTAG215 as hex, if read), hidraw, error, log[]}. Blocks for up to [timeoutMs]. */
+    fun scanOnce(timeoutMs: Int, readData: Boolean = true): String {
         runCatching { System.loadLibrary("joyncon_native") }
-        return runCatching { scan(timeoutMs.coerceIn(1_000, 60_000)) }
+        return runCatching { scan(timeoutMs.coerceIn(1_000, 60_000), readData) }
             .getOrElse { "{\"ok\":false,\"error\":\"" + (it.message ?: "native error").replace("\"", "'") + "\",\"log\":[]}" }
     }
 
-    private external fun scan(timeoutMs: Int): String
+    private external fun scan(timeoutMs: Int, readData: Boolean): String
 }

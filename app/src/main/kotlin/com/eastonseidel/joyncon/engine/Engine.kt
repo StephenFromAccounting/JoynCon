@@ -162,9 +162,9 @@ object Engine {
     // ---- Joy-Con extras ------------------------------------------------------------------------
 
     /** NFC read on the right Joy-Con. Root only in practice (hidraw); Shizuku returns the reason. */
-    fun nfcScan(timeoutMs: Int): String =
-        if (isRoot) RootLauncher.nfcScan(app, timeoutMs)
-        else BridgeClient.nfcScan(timeoutMs)
+    fun nfcScan(timeoutMs: Int, readData: Boolean = true): String =
+        if (isRoot) RootLauncher.nfcScan(app, timeoutMs, readData)
+        else BridgeClient.nfcScan(timeoutMs, readData)
             ?: "{\"ok\":false,\"error\":\"The Shizuku bridge isn't running. Tap Connect first. (NFC also needs root.)\",\"log\":[]}"
 
     /** Asks the active engine to stop Android from sleeping/killing JoynCon. Null if no engine can. */

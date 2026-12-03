@@ -47,7 +47,7 @@ try {
         Select-String -Path $log -Pattern '^e: |error:|What went wrong' -Context 0,3 | Select-Object -First 12 | ForEach-Object { $_.Line; $_.Context.PostContext }
         throw "Build failed. Full log: $log"
     }
-    $apk = "$exp\JoynCon-0.3.0-joycon.apk"
+    $apk = "$exp\JoynCon-joycon.apk"
     Copy-Item .\app\build\outputs\apk\debug\app-debug.apk $apk -Force -ErrorAction Stop
     Write-Host "APK: $apk" -ForegroundColor Green
 

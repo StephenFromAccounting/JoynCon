@@ -26,6 +26,26 @@ Legend: **Added** = new feature · **Changed** = works differently · **Fixed** 
 
 ---
 
+## 0.3.1-joycon — 3 Dec 2026 (branch `joycon-only`)
+
+### Added
+- **Amiibo reader (root, experimental):** Gyro & NFC > *Read amiibo*. After the tag is found it reads the whole NTAG215
+  (540 bytes) from the right Joy-Con: the NFC chip sends it in two parts, then reports "read finished". It shows:
+  - the amiibo's **name**, character, game series, amiibo series and type (figure / card / yarn / band);
+  - the 16-digit **amiibo ID** (bytes 84-91 of the tag, which aren't encrypted) and the tag's UID.
+- **Save .bin**: keeps a 540-byte backup in Downloads/JoynCon/amiibo/ (the usual amiibo backup format).
+- Names come from the AmiiboAPI database published on GitHub (N3evin/AmiiboAPI), downloaded once and kept on the phone.
+  amiiboapi.com itself is not used: its docs page currently shows unrelated spam, so it looks like the domain changed hands.
+  This is why the app now asks for internet access; nothing else goes online.
+
+### Changed
+- Shizuku bridge version 22 (NFC call takes a "read the whole tag" flag). Version 0.3.1-joycon (versionCode 4).
+
+### Not yet
+- Writing to tags or decrypting amiibo data: not planned (no Nintendo keys are used or shipped).
+
+---
+
 ## 0.3.0-joycon — 3 Dec 2026 (branch `joycon-only`)
 
 Joy-Con-only edition: both engines in one app, built for a rooted Galaxy A51 (crDroid) and a stock Galaxy S22 Ultra.
@@ -62,7 +82,6 @@ Joy-Con-only edition: both engines in one app, built for a rooted Galaxy A51 (cr
 
 ### Not yet
 - Gyro axis directions are passed through as the Joy-Con reports them; if a game's aim is mirrored, an invert option comes next.
-- NFC reads the tag ID only; reading the full amiibo data (NTAG215 pages) is the next step.
 - Switch 2 Joy-Cons: not started (next discussion).
 
 ---

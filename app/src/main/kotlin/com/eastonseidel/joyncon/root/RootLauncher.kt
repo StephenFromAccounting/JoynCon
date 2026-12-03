@@ -120,8 +120,8 @@ object RootLauncher {
      * Reads one NFC tag on the right Joy-Con in a separate root process (`RootMain --nfc`), so the
      * merge daemon and the shared su shell aren't blocked while it waits for a tag.
      */
-    fun nfcScan(context: Context, timeoutMs: Int): String = runCatching {
-        val p = ProcessBuilder("su", "-c", "${launchPrefix(context)} --nfc $timeoutMs 2>&1")
+    fun nfcScan(context: Context, timeoutMs: Int, readData: Boolean): String = runCatching {
+        val p = ProcessBuilder("su", "-c", "${launchPrefix(context)} --nfc $timeoutMs${if (readData) " --read" else ""} 2>&1")
             .redirectErrorStream(true).start()
         val out = p.inputStream.bufferedReader().readText()
         p.waitFor(timeoutMs + 20_000L, TimeUnit.MILLISECONDS)
