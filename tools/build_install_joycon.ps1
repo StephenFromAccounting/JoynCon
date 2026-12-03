@@ -83,8 +83,9 @@ try {
             $uidLine = (& $adb -s $serial shell pm list packages -U $pkg | Out-String)
             if ($uidLine -match "uid:(\d+)") {
                 $uid = $matches[1]
-                & $adb -s $serial shell "su -c `"magisk --sqlite 'REPLACE INTO policies (uid,policy,until,logging,notification) VALUES($uid,2,0,1,1)'`"" 2>&1 | Out-Null
-                $chk = (& $adb -s $serial shell "su -c `"magisk --sqlite 'SELECT uid,policy FROM policies WHERE uid=$uid'`"" 2>&1 | Out-String).Trim()
+                # Sent through su's stdin: PowerShell 5.1 mangles nested quotes in native-command arguments.
+                $sql = "magisk --sqlite 'REPLACE INTO policies (uid,policy,until,logging,notification) VALUES($uid,2,0,1,1)'`nmagisk --sqlite 'SELECT uid,policy FROM policies WHERE uid=$uid'`nexit`n"
+                $chk = ($sql | & $adb -s $serial shell su 2>&1 | Out-String).Trim()
                 Write-Host "Root (Magisk) grant for uid ${uid}: $chk" -ForegroundColor Green
                 Write-Host "  (if that line is empty, open Magisk > Superuser and switch JoynCon on, or allow the prompt on first Connect)"
             }
