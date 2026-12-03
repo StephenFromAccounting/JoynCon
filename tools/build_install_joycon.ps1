@@ -6,7 +6,7 @@
 $ErrorActionPreference = "Continue"
 function Step($m) { Write-Host "`n=== $m ===" -ForegroundColor Cyan }
 $branch = "joycon-only"
-$pkg = "com.eastonseidel.joyncon"
+$pkg = "com.joyncon.ts_jconly"
 
 try {
     Step "Tools"
@@ -18,7 +18,7 @@ try {
     if (!(Test-Path $adb)) { throw "adb not found at $adb" }
 
     Step "Download a fresh copy of the $branch branch"
-    $src = "$HOME\Documents\JoynCon-joycon"
+    $src = "$HOME\Documents\joyncon_test_jconly"
     $zip = "$HOME\Documents\JoynCon-$branch.zip"
     Set-Location $HOME
     if (Test-Path $src) { Remove-Item $src -Recurse -Force -ErrorAction Stop }
@@ -62,6 +62,8 @@ try {
         $model = (& $adb -s $serial shell getprop ro.product.model | Out-String).Trim()
         Write-Host "`n$serial = $model"
         & $adb -s $serial shell am force-stop $pkg 2>&1 | Out-Null
+        # The older JoynCon (com.eastonseidel.joyncon) would fight over the Joy-Cons: stop it (not uninstalled).
+        & $adb -s $serial shell am force-stop com.eastonseidel.joyncon 2>&1 | Out-Null
         # -r keeps your mappings and settings. Only if the old copy was signed by another PC, uninstall first.
         $out = (& $adb -s $serial install -r $apk 2>&1 | Out-String)
         if ($out -match "INSTALL_FAILED_UPDATE_INCOMPATIBLE|signatures do not match") {

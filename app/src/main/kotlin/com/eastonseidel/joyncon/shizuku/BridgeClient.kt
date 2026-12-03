@@ -45,8 +45,11 @@ object BridgeClient {
      */
     private const val BRIDGE_VERSION = 22
 
+    /** applicationId of this build (app/build.gradle.kts). The Kotlin package stays com.eastonseidel.joyncon. */
+    const val APP_ID = "com.joyncon.ts_jconly"
+
     private val userServiceArgs = Shizuku.UserServiceArgs(
-        ComponentName("com.eastonseidel.joyncon", UInputBridgeService::class.java.name)
+        ComponentName(APP_ID, UInputBridgeService::class.java.name)
     )
         .daemon(true)
         .processNameSuffix("bridge")

@@ -40,6 +40,9 @@ Legend: **Added** = new feature · **Changed** = works differently · **Fixed** 
 
 ### Changed
 - Shizuku bridge version 22 (NFC call takes a "read the whole tag" flag). Version 0.3.1-joycon (versionCode 4).
+- **App ID is now `com.joyncon.ts_jconly`**, so the Joy-Con edition installs next to older JoynCon builds instead of
+  replacing them. Shizuku asks for permission again once; the bridge also stops an older JoynCon bridge that
+  could still be holding the Joy-Cons.
 
 ### Not yet
 - Writing to tags or decrypting amiibo data: not planned (no Nintendo keys are used or shipped).

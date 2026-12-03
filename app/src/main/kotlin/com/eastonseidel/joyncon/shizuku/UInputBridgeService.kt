@@ -248,7 +248,8 @@ class UInputBridgeService : IUInputBridge.Stub() {
             val pid = dir.name.toIntOrNull() ?: continue
             if (pid == myPid) continue
             val cmdline = runCatching { File(dir, "cmdline").readBytes().toString(Charsets.UTF_8).trim('\u0000') }.getOrNull() ?: continue
-            if (cmdline == "com.eastonseidel.joyncon:bridge") {
+            // Our own earlier bridge, or the older JoynCon builds' bridge: both would hold the Joy-Cons.
+            if (cmdline == "${BridgeClient.APP_ID}:bridge" || cmdline == "com.eastonseidel.joyncon:bridge") {
                 Log.w(TAG, "Killing stale bridge process $pid")
                 if (runCatching { Process.killProcess(pid) }.isSuccess) killed++
             }

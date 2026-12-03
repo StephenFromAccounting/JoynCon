@@ -20,7 +20,7 @@ android {
     ndkVersion = "30.0.16138531"
 
     defaultConfig {
-        applicationId = "com.eastonseidel.joyncon"
+        applicationId = "com.joyncon.ts_jconly" // Joy-Con edition: installs next to any older JoynCon
         minSdk = 26
         targetSdk = 37
         versionCode = 4
