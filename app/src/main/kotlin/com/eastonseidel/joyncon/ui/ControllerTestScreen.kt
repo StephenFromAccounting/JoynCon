@@ -233,7 +233,7 @@ fun ControllerTestScreen() {
         }
         ControllerPicture()
         Text(bus.lastEvent, fontWeight = FontWeight.SemiBold)
-        JoyCons3DTest()
+        JoyCons3DCard()
         GyroTest()
         NfcTest()
         Text(
@@ -410,7 +410,7 @@ private fun NfcTest() {
  * the previous gyro setting comes back when it's switched off or the screen closes.
  */
 @Composable
-private fun JoyCons3DTest() {
+fun JoyCons3DCard() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val repo = androidx.compose.runtime.remember { com.eastonseidel.joyncon.data.RemapRepository(context.applicationContext) }
     var independent by androidx.compose.runtime.remember { mutableStateOf(true) }
@@ -448,7 +448,7 @@ private fun JoyCons3DTest() {
     val rightName = rememberJoyConMotion(JoyConSide.RIGHT, right, refresh)
     val outlineColor = MaterialTheme.colorScheme.onSurface
 
-    SectionCard("3D Joy-Cons (each one on its own gyro)") {
+    SectionCard("3D gyro display (each Joy-Con on its own gyro)") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 JoyCon3DView(JoyConSide.LEFT, left, style, Modifier.fillMaxWidth(), outlineColor)

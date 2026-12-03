@@ -226,9 +226,9 @@ fun rememberJoyConMotion(side: JoyConSide, orientation: JoyConOrientation, refre
 fun JoyCon3DView(side: JoyConSide, orientation: JoyConOrientation, style: ModelStyle, modifier: Modifier = Modifier, outlineColor: Color = Color.White) {
     val faces = remember(side) { buildFaces(side) }
     // 8-bit: render to a tiny bitmap and blow it up with no smoothing.
-    val lowRes = remember { ImageBitmap(72, 120) }
+    val lowRes = remember { ImageBitmap(96, 96) }
     val q = orientation.q
-    Canvas(modifier.aspectRatio(0.6f)) {
+    Canvas(modifier.aspectRatio(1f)) {
         if (style == ModelStyle.PIXEL) {
             val small = Size(lowRes.width.toFloat(), lowRes.height.toFloat())
             CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(lowRes), small) {
@@ -243,13 +243,13 @@ fun JoyCon3DView(side: JoyConSide, orientation: JoyConOrientation, style: ModelS
 }
 
 private fun DrawScope.renderModel(faces: List<Face>, q: Quat, filled: Boolean, outline: Color) {
-    val scale = minOf(size.width / 60f, size.height / 115f)
-    val cam = 260f // mm from the model: mild perspective
+    // Locked in place: it only turns about its own centre. Orthographic (no perspective shift) and sized for
+    // its longest diagonal (~109 mm), so it never moves, grows or leaves the box at any angle.
+    val scale = minOf(size.width, size.height) / 112f
     val light = V3(-0.4f, -0.6f, 0.7f).norm()
     fun project(p: V3): Offset {
         val r = q.rotate(p)
-        val f = cam / (cam - r.z)
-        return Offset(size.width / 2 + r.x * scale * f, size.height / 2 + r.y * scale * f)
+        return Offset(size.width / 2 + r.x * scale, size.height / 2 + r.y * scale)
     }
     data class Drawn(val face: Face, val depth: Float, val n: V3)
     val visible = faces.mapNotNull { f ->

@@ -26,6 +26,16 @@ Legend: **Added** = new feature · **Changed** = works differently · **Fixed** 
 
 ---
 
+## 0.3.4-joycon — 3 Dec 2026 (branch `joycon-only`)
+
+### Changed
+- **3D models are locked in place**: each one only turns about its own centre. No perspective shift, fixed size that fits
+  every angle, so they never slide, grow or leave their box. Square frame.
+- The **3D gyro display** is now on the **Gyro & NFC** screen too (under the gyro setting), as well as on Controller test.
+- Version 0.3.4-joycon (versionCode 7).
+
+---
+
 ## 0.3.3-joycon — 3 Dec 2026 (branch `joycon-only`)
 
 ### Added

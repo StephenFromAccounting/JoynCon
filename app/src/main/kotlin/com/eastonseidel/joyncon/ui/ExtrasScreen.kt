@@ -54,6 +54,7 @@ fun ExtrasScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         GyroCard()
+        JoyCons3DCard()
         NfcCard()
     }
 }
