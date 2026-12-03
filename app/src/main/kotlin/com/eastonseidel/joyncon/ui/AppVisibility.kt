@@ -1,6 +1,6 @@
 package com.eastonseidel.joyncon.ui
 
-import com.eastonseidel.joyncon.shizuku.BridgeClient
+import com.eastonseidel.joyncon.engine.Engine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,6 +15,6 @@ object AppVisibility {
 
     /** Lifts the guided-setup capture lock on an app-wide scope, so it still runs while a screen is being torn down. */
     fun releaseCaptureAsync() {
-        scope.launch { BridgeClient.setCaptureOnly(false) }
+        scope.launch { Engine.setCaptureOnly(false) }
     }
 }

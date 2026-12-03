@@ -50,8 +50,7 @@ import com.eastonseidel.joyncon.model.MappingEntry
 import com.eastonseidel.joyncon.model.RawCodeType
 import com.eastonseidel.joyncon.model.RemapConfig
 import com.eastonseidel.joyncon.service.ConnectionState
-import com.eastonseidel.joyncon.service.MergeForegroundService
-import com.eastonseidel.joyncon.shizuku.BridgeClient
+import com.eastonseidel.joyncon.engine.Engine
 import com.eastonseidel.joyncon.ui.theme.LocalJoyConColors
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -70,7 +69,7 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     val config by repo.configFlow.collectAsState(initial = RemapConfig())
     val connection by ConnectionState.state.collectAsState()
-    val bridgeStatus by BridgeClient.status.collectAsState()
+    val bridgeStatus by Engine.status.collectAsState()
     val status = rememberEngineStatus()
     val jc = LocalJoyConColors.current
 
@@ -87,7 +86,7 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
     fun applyConfig(updated: RemapConfig) {
         scope.launch {
             repo.save(updated)
-            BridgeClient.updateMapping(MappingJson.encode(updated))
+            Engine.updateMapping(MappingJson.encode(updated))
         }
     }
 
@@ -136,8 +135,9 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val serviceRunning by MergeForegroundService.running.collectAsState()
-                val running = mergeActive || serviceRunning
+                // The service now runs all the time (keep-alive), so "connected" means Connect is switched on.
+                val mergeWanted by com.eastonseidel.joyncon.data.AppPrefs.mergeEnabled.collectAsState()
+                val running = mergeActive || mergeWanted
                 AppButton(
                     modifier = Modifier.weight(1f),
                     onClick = {
@@ -145,7 +145,7 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
                             engineMessage = if (running) {
                                 EngineControl.stop(context)
                             } else {
-                                engineMessage = "Connecting through Shizuku…"
+                                engineMessage = "Connecting…"
                                 EngineControl.start(context)
                             }
                         }
@@ -199,7 +199,7 @@ fun MappingsScreen(onImmersiveChange: (Boolean) -> Unit) {
                     AppOutlinedButton(onClick = {
                         scope.launch {
                             // From the running merge if there is one (works while grabbed), else a fresh scan.
-                            val json = BridgeClient.statusJson()?.takeIf { it.contains("rawCodes") } ?: BridgeClient.scanRawDevices()
+                            val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Engine.statusJson()?.takeIf { it.contains("rawCodes") } ?: Engine.scanRawDevices() }
                             detected = parseDetected(json)
                         }
                     }) { Text("Detect raw codes") }

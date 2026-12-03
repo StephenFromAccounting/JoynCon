@@ -30,6 +30,8 @@ data class RemapConfig(
     val guideOnCapture: Boolean = false,
     /** Per profile id: "HOME" or "CAPTURE" — which Joy-Con button is that controller's Guide (Xbox / PS / Home) button. */
     val guideSource: Map<String, String> = emptyMap(),
+    /** Which Joy-Con's gyro/accelerometer the merged controller reports: "RIGHT", "LEFT" or "OFF". */
+    val gyro: String = "RIGHT",
 ) {
     /** True when, for [profileId], Capture is Guide and Home takes Capture's place. */
     fun guideFromCapture(profileId: String = profile): Boolean =

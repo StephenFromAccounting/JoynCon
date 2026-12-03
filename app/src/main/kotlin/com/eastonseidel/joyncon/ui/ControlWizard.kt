@@ -33,7 +33,7 @@ import com.eastonseidel.joyncon.model.LogicalOutput
 import com.eastonseidel.joyncon.model.MappingEntry
 import com.eastonseidel.joyncon.model.RawCodeType
 import com.eastonseidel.joyncon.model.RemapConfig
-import com.eastonseidel.joyncon.shizuku.BridgeClient
+import com.eastonseidel.joyncon.engine.Engine
 import com.eastonseidel.joyncon.ui.theme.LocalJoyConColors
 import com.eastonseidel.joyncon.ui.theme.LocalThemeStyle
 import kotlinx.coroutines.delay
@@ -77,7 +77,7 @@ private val STEPS = listOf(
 private data class Raw(val seq: Long, val role: JoyConRole, val type: RawCodeType, val code: Int, val dir: Int)
 
 private suspend fun readLastRaw(): Raw? = runCatching {
-    val status = withContext(Dispatchers.IO) { BridgeClient.statusJson() } ?: return null
+    val status = withContext(Dispatchers.IO) { Engine.statusJson() } ?: return null
     val o = JSONObject(status).getJSONObject("lastRaw")
     Raw(
         seq = o.getLong("seq"),
@@ -113,7 +113,7 @@ fun ControlWizard(current: RemapConfig, onSave: (RemapConfig) -> Unit, onCancel:
         var locked = false
         while (isActive) {
             val want = AppVisibility.foreground
-            if (want || locked) withContext(Dispatchers.IO) { BridgeClient.setCaptureOnly(want) }
+            if (want || locked) withContext(Dispatchers.IO) { Engine.setCaptureOnly(want) }
             locked = want
             delay(3_000)
         }

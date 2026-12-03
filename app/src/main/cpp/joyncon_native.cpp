@@ -24,6 +24,9 @@
 #include <thread>
 #include <atomic>
 #include <set>
+#include <chrono>
+#include <fstream>
+#include <iomanip>
 
 #define LOG_TAG "joyncon_native"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -139,6 +142,24 @@ std::atomic<bool> g_ps5_fallback{false};          // set by root mode after read
 std::atomic<int> g_cur_profile{P_EMULATOR};        // what the current uinput device was created as
 std::atomic<bool> g_cur_fallback{false};
 std::mutex g_emit_mutex;                           // serialises writes vs. uinput re-creation
+
+// ---- Gyro / accelerometer passthrough ----
+// hid-nintendo gives every Joy-Con a second evdev node, "<name> IMU", that carries the motion sensors
+// (accel ABS_X/Y/Z, gyro ABS_RX/RY/RZ, MSC_TIMESTAMP, INPUT_PROP_ACCELEROMETER). We grab the chosen
+// Joy-Con's IMU node and re-emit it on a second virtual device that has exactly the same
+// bus/vendor/product/version and phys as the virtual pad. Android's InputReader treats nodes whose
+// bus, vendor, product, version, uniqueId and location all match as ONE InputDevice, so games see the
+// pad's gyro through InputDevice.getSensorManager().
+enum GyroSource { G_OFF = 0, G_LEFT = 1, G_RIGHT = 2 };
+std::atomic<int> g_gyro_src{G_RIGHT};
+std::atomic<int> g_imu_role{-1};
+int g_imu_uinput_fd = -1;                          // virtual IMU, guarded by g_imu_mutex
+std::mutex g_imu_mutex;
+struct input_absinfo g_imu_abs[6];                 // ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ of the source
+const int IMU_AXES[6] = {ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ};
+struct input_id g_pad_id{};                        // identity of the current virtual pad
+std::string g_pad_name;
+const char *VIRTUAL_PHYS = "joyncon/virtual-pad0"; // shared by pad + IMU so Android joins them
 
 int profile_from_name(const std::string &n, const std::string &legacyLayout) {
     if (n == "XBOX") return P_XBOX;
@@ -405,6 +426,10 @@ void parse_mapping(const std::string &json) {
 
     g_want_profile = profile_from_name(extract_str(json, "profile"), extract_str(json, "axisLayout"));
     g_ps5_fallback = extract_bool(json, "ps5Fallback");
+    {
+        std::string g = extract_str(json, "gyro");
+        g_gyro_src = (g == "OFF") ? G_OFF : (g == "LEFT") ? G_LEFT : G_RIGHT;
+    }
 
     std::lock_guard<std::mutex> lock(g_mapping_mutex);
     g_mapping = std::move(newMapping);
@@ -718,6 +743,381 @@ void release_device(DeviceCtx &ctx) {
     ctx.grabbed = false;
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// IMU (gyro) passthrough
+// ---------------------------------------------------------------------------------------------
+
+bool test_bit(const unsigned char *bits, int bit) { return (bits[bit / 8] >> (bit % 8)) & 1; }
+
+/** Opens (without grabbing) the motion-sensor node of the Joy-Con with this role. */
+bool try_open_imu(int role, int &outFd, std::string &outName) {
+    DIR *dir = opendir("/dev/input");
+    if (!dir) return false;
+    int wantProduct = (role == ROLE_LEFT) ? PRODUCT_JOYCON_L : PRODUCT_JOYCON_R;
+    bool found = false;
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != nullptr) {
+        std::string fname = entry->d_name;
+        if (fname.rfind("event", 0) != 0) continue;
+        int fd = open(("/dev/input/" + fname).c_str(), O_RDONLY | O_NONBLOCK);
+        if (fd < 0) continue;
+        struct input_id id{};
+        if (ioctl(fd, EVIOCGID, &id) < 0 || id.vendor != VENDOR_NINTENDO || id.product != wantProduct) { close(fd); continue; }
+        unsigned char props[8] = {0};
+        unsigned char absbits[8] = {0};
+        ioctl(fd, EVIOCGPROP(sizeof(props)), props);
+        ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(absbits)), absbits);
+        bool accel = test_bit(props, INPUT_PROP_ACCELEROMETER);
+        bool hasGyro = test_bit(absbits, ABS_RX) && test_bit(absbits, ABS_RY) && test_bit(absbits, ABS_RZ);
+        bool hasAccel = test_bit(absbits, ABS_X) && test_bit(absbits, ABS_Y) && test_bit(absbits, ABS_Z);
+        if (!accel || !hasGyro || !hasAccel) { close(fd); continue; }
+        char nameBuf[256] = {0};
+        if (ioctl(fd, EVIOCGNAME(sizeof(nameBuf) - 1), nameBuf) < 0) strncpy(nameBuf, "Joy-Con IMU", sizeof(nameBuf) - 1);
+        for (int i = 0; i < 6; i++) {
+            memset(&g_imu_abs[i], 0, sizeof(g_imu_abs[i]));
+            ioctl(fd, EVIOCGABS(IMU_AXES[i]), &g_imu_abs[i]);
+        }
+        outFd = fd;
+        outName = nameBuf;
+        found = true;
+        break;
+    }
+    closedir(dir);
+    return found;
+}
+
+void destroy_imu_uinput() {
+    std::lock_guard<std::mutex> lock(g_imu_mutex);
+    if (g_imu_uinput_fd >= 0) {
+        ioctl(g_imu_uinput_fd, UI_DEV_DESTROY);
+        close(g_imu_uinput_fd);
+        LOGI("Destroyed virtual IMU");
+    }
+    g_imu_uinput_fd = -1;
+}
+
+/** Creates the virtual motion-sensor device that Android attaches to the virtual pad. */
+bool create_imu_uinput() {
+    if (!g_uinput_active.load()) return false;
+    int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
+    if (fd < 0) { LOGE("IMU: open /dev/uinput failed: %s", strerror(errno)); return false; }
+    ioctl(fd, UI_SET_PROPBIT, INPUT_PROP_ACCELEROMETER);
+    ioctl(fd, UI_SET_EVBIT, EV_ABS);
+    ioctl(fd, UI_SET_EVBIT, EV_MSC);
+    ioctl(fd, UI_SET_MSCBIT, MSC_TIMESTAMP);
+    for (int code : IMU_AXES) ioctl(fd, UI_SET_ABSBIT, code);
+    ioctl(fd, UI_SET_PHYS, VIRTUAL_PHYS);
+
+    struct uinput_setup usetup{};
+    usetup.id = g_pad_id;
+    std::string name = g_pad_name + " IMU";
+    strncpy(usetup.name, name.c_str(), sizeof(usetup.name) - 1);
+    if (ioctl(fd, UI_DEV_SETUP, &usetup) < 0) { LOGE("IMU: UI_DEV_SETUP failed: %s", strerror(errno)); close(fd); return false; }
+    for (int i = 0; i < 6; i++) {
+        struct uinput_abs_setup a{};
+        a.code = IMU_AXES[i];
+        a.absinfo = g_imu_abs[i]; // same range + resolution, so Android converts to m/s^2 and rad/s correctly
+        if (a.absinfo.maximum == a.absinfo.minimum) { a.absinfo.minimum = -32767; a.absinfo.maximum = 32767; }
+        ioctl(fd, UI_ABS_SETUP, &a);
+    }
+    if (ioctl(fd, UI_DEV_CREATE) < 0) { LOGE("IMU: UI_DEV_CREATE failed: %s", strerror(errno)); close(fd); return false; }
+    {
+        std::lock_guard<std::mutex> lock(g_imu_mutex);
+        g_imu_uinput_fd = fd;
+    }
+    LOGI("Created virtual IMU '%s' (phys %s)", name.c_str(), VIRTUAL_PHYS);
+    return true;
+}
+
+void imu_forward(const struct input_event &in) {
+    if (g_capture_only.load() && in.type != EV_SYN) return;
+    std::lock_guard<std::mutex> lock(g_imu_mutex);
+    if (g_imu_uinput_fd < 0) return;
+    struct input_event ev{};
+    ev.type = in.type;
+    ev.code = in.code;
+    ev.value = in.value;
+    ssize_t w = write(g_imu_uinput_fd, &ev, sizeof(ev));
+    (void) w;
+}
+
+DeviceCtx g_imu;
+
+void imu_reader_loop(DeviceCtx *ctx) {
+    while (ctx->running.load()) {
+        int fd = ctx->fd.load();
+        if (fd < 0) break;
+        struct pollfd pfd{};
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        int rc = poll(&pfd, 1, 200);
+        if (rc < 0) { if (errno == EINTR) continue; break; }
+        if (rc == 0) continue;
+        if (pfd.revents & (POLLHUP | POLLERR | POLLNVAL)) break;
+        struct input_event ev{};
+        while (read(fd, &ev, sizeof(ev)) == (ssize_t) sizeof(ev)) {
+            if (ev.type == EV_ABS || ev.type == EV_MSC || ev.type == EV_SYN) imu_forward(ev);
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_state_mutex);
+        int fd = ctx->fd.load();
+        if (fd >= 0) {
+            if (ctx->grabbed.load()) ioctl(fd, EVIOCGRAB, 0);
+            close(fd);
+        }
+        ctx->fd = -1;
+        ctx->grabbed = false;
+    }
+    ctx->running = false;
+    destroy_imu_uinput(); // the Joy-Con went away: its sensors go with it
+}
+
+void release_imu() {
+    g_imu.running = false;
+    if (g_imu.th.joinable()) g_imu.th.join();
+    {
+        std::lock_guard<std::mutex> lock(g_state_mutex);
+        int fd = g_imu.fd.load();
+        if (fd >= 0) {
+            if (g_imu.grabbed.load()) ioctl(fd, EVIOCGRAB, 0);
+            close(fd);
+        }
+        g_imu.fd = -1;
+        g_imu.grabbed = false;
+    }
+    destroy_imu_uinput();
+    g_imu_role = -1;
+}
+
+/** One supervisor pass for the gyro: follow the chosen source, (re)open it, rebuild the virtual IMU. */
+void supervise_imu() {
+    int src = g_gyro_src.load();
+    int wantRole = (src == G_LEFT) ? ROLE_LEFT : (src == G_RIGHT) ? ROLE_RIGHT : -1;
+    if (g_imu.fd.load() >= 0 && g_imu_role.load() != wantRole) release_imu();
+    if (wantRole < 0 || !g_uinput_active.load()) return;
+    if (g_imu.fd.load() >= 0) {
+        // The pad was rebuilt (profile change): rebuild the IMU with the new identity.
+        bool missing;
+        { std::lock_guard<std::mutex> lock(g_imu_mutex); missing = g_imu_uinput_fd < 0; }
+        if (missing) create_imu_uinput();
+        return;
+    }
+    int fd = -1;
+    std::string name;
+    if (!try_open_imu(wantRole, fd, name)) return;
+    if (ioctl(fd, EVIOCGRAB, 1) < 0) {
+        LOGE("IMU: EVIOCGRAB failed for %s: %s", name.c_str(), strerror(errno));
+        close(fd);
+        return;
+    }
+    if (g_imu.th.joinable()) g_imu.th.join();
+    {
+        std::lock_guard<std::mutex> lock(g_state_mutex);
+        g_imu.fd = fd;
+        g_imu.grabbed = true;
+        g_imu.name = name;
+    }
+    g_imu_role = wantRole;
+    create_imu_uinput();
+    g_imu.running = true;
+    g_imu.th = std::thread(imu_reader_loop, &g_imu);
+    LOGI("Gyro source: %s", name.c_str());
+}
+
+const char *gyro_label(int src) { return src == G_OFF ? "OFF" : src == G_LEFT ? "LEFT" : "RIGHT"; }
+
+// ---------------------------------------------------------------------------------------------
+// NFC (right Joy-Con) over /dev/hidraw. Root only: hidraw nodes are not open to shell or apps.
+// Protocol (dekuNukem's Nintendo_Switch_Reverse_Engineering notes, CTCaer's jc_toolkit):
+//   subcmd 0x03 [0x31]  -> input reports become 0x31 (buttons + MCU data)
+//   subcmd 0x22 [0x01]  -> MCU on; wait for MCU state "standby" (status report type 0x01, byte 0x01)
+//   subcmd 0x21 [0x21 0x00 0x04 ...crc] -> MCU into NFC mode; wait for state 0x04
+//   report 0x11 cmd 0x02 (NFC) sub 0x04 start-waiting, then sub 0x01 start-polling every ~300 ms
+//   NFC state reports (type 0x2a) carry tag-present, tag IC and the UID.
+// Afterwards: stop polling, MCU off, input mode back to 0x30 (what hid-nintendo expects).
+// hidraw reads/writes include the report ID as byte 0, so every offset is +1 vs. the docs.
+// ---------------------------------------------------------------------------------------------
+namespace nfc {
+
+uint8_t crc8(const uint8_t *d, size_t n) {
+    uint8_t c = 0;
+    for (size_t i = 0; i < n; i++) {
+        c ^= d[i];
+        for (int b = 0; b < 8; b++) c = (c & 0x80) ? (uint8_t) ((c << 1) ^ 0x07) : (uint8_t) (c << 1);
+    }
+    return c;
+}
+
+const uint8_t NEUTRAL_RUMBLE[8] = {0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40};
+
+struct Reader {
+    int fd = -1;
+    int counter = 0;
+    std::vector<std::string> log;
+
+    bool send(uint8_t reportId, uint8_t payload[48]) {
+        uint8_t buf[49];
+        buf[0] = reportId;
+        payload[0] = (uint8_t) (counter++ & 0x0f);
+        memcpy(payload + 1, NEUTRAL_RUMBLE, 8);
+        memcpy(buf + 1, payload, 48);
+        return write(fd, buf, sizeof(buf)) == (ssize_t) sizeof(buf);
+    }
+    bool subcmd(uint8_t id, std::initializer_list<uint8_t> args) {
+        uint8_t p[48] = {0};
+        p[9] = id;
+        int i = 10;
+        for (uint8_t a : args) p[i++] = a;
+        return send(0x01, p);
+    }
+    bool mcuConfigNfc() {
+        uint8_t p[48] = {0};
+        p[9] = 0x21;           // set MCU config
+        p[10] = 0x21;          // MCU command
+        uint8_t arg[36] = {0};
+        arg[0] = 0x00;
+        arg[1] = 0x04;         // NFC mode
+        memcpy(p + 11, arg, 36);
+        p[47] = crc8(arg, 36);
+        return send(0x01, p);
+    }
+    bool mcuStatus() {
+        uint8_t p[48] = {0};
+        p[9] = 0x01;
+        return send(0x11, p);
+    }
+    bool mcuNfc(uint8_t sub, std::initializer_list<uint8_t> args) {
+        uint8_t p[48] = {0};
+        p[9] = 0x02;
+        uint8_t arg[36] = {0};
+        arg[0] = sub;
+        int i = 1;
+        for (uint8_t a : args) arg[i++] = a;
+        memcpy(p + 10, arg, 36);
+        p[46] = crc8(arg, 36);
+        return send(0x11, p);
+    }
+    /** Reads one input report (with report ID at [0]); returns length or 0 on timeout. */
+    int readReport(uint8_t *buf, int cap, int timeoutMs) {
+        struct pollfd pfd{fd, POLLIN, 0};
+        if (poll(&pfd, 1, timeoutMs) <= 0) return 0;
+        ssize_t n = read(fd, buf, cap);
+        return n > 0 ? (int) n : 0;
+    }
+    /** Keeps asking for MCU status until it reports [state] (0x01 standby, 0x04 NFC). */
+    bool waitMcuState(uint8_t state, int timeoutMs) {
+        auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+        uint8_t r[512];
+        auto nextAsk = std::chrono::steady_clock::now();
+        while (std::chrono::steady_clock::now() < end) {
+            if (std::chrono::steady_clock::now() >= nextAsk) { mcuStatus(); nextAsk += std::chrono::milliseconds(60); }
+            int n = readReport(r, sizeof(r), 20);
+            if (n > 56 && r[0] == 0x31 && r[49] == 0x01 && r[56] == state) return true;
+        }
+        return false;
+    }
+};
+
+bool find_hidraw(int product, std::string &outPath) {
+    DIR *dir = opendir("/sys/class/hidraw");
+    if (!dir) return false;
+    struct dirent *e;
+    bool found = false;
+    while ((e = readdir(dir)) != nullptr) {
+        std::string n = e->d_name;
+        if (n.rfind("hidraw", 0) != 0) continue;
+        std::ifstream f("/sys/class/hidraw/" + n + "/device/uevent");
+        std::string line;
+        while (std::getline(f, line)) {
+            if (line.rfind("HID_ID=", 0) != 0) continue;
+            unsigned bus = 0, vendor = 0, prod = 0;
+            if (sscanf(line.c_str() + 7, "%x:%x:%x", &bus, &vendor, &prod) == 3 &&
+                vendor == (unsigned) VENDOR_NINTENDO && prod == (unsigned) product) {
+                outPath = "/dev/" + n;
+                found = true;
+            }
+        }
+        if (found) break;
+    }
+    closedir(dir);
+    return found;
+}
+
+std::string hex(const uint8_t *d, int n, char sep) {
+    std::ostringstream o;
+    for (int i = 0; i < n; i++) {
+        if (i && sep) o << sep;
+        o << std::uppercase << std::hex << std::setw(2) << std::setfill('0') << (int) d[i];
+    }
+    return o.str();
+}
+
+std::string scan(int timeoutMs) {
+    Reader rd;
+    std::string path, uid, err;
+    int tagIc = -1;
+    auto result = [&](bool ok) {
+        std::ostringstream o;
+        o << "{\"ok\":" << (ok ? "true" : "false") << ",\"uid\":\"" << uid << "\",\"tagIc\":" << tagIc
+          << ",\"hidraw\":\"" << json_escape(path) << "\",\"error\":\"" << json_escape(err) << "\",\"log\":[";
+        for (size_t i = 0; i < rd.log.size(); i++) o << (i ? "," : "") << "\"" << json_escape(rd.log[i]) << "\"";
+        o << "]}";
+        return o.str();
+    };
+    if (!find_hidraw(PRODUCT_JOYCON_R, path)) { err = "Right Joy-Con not found in /sys/class/hidraw (is it connected?)"; return result(false); }
+    rd.fd = open(path.c_str(), O_RDWR | O_NONBLOCK);
+    if (rd.fd < 0) {
+        err = "open " + path + " failed: " + strerror(errno) + (errno == EACCES ? " (NFC needs root; Shizuku/shell can't open hidraw)" : "");
+        return result(false);
+    }
+    rd.log.push_back("opened " + path);
+    bool ok = false;
+    do {
+        rd.subcmd(0x03, {0x31}); usleep(100 * 1000);
+        rd.subcmd(0x22, {0x00}); usleep(50 * 1000);
+        rd.subcmd(0x22, {0x01});
+        if (!rd.waitMcuState(0x01, 3000)) { err = "MCU didn't reach standby (no 0x31 reports)"; break; }
+        rd.log.push_back("MCU standby");
+        rd.mcuConfigNfc();
+        if (!rd.waitMcuState(0x04, 3000)) { err = "MCU didn't switch to NFC mode"; break; }
+        rd.log.push_back("MCU in NFC mode; hold a tag on the right stick");
+        rd.mcuNfc(0x04, {0x00, 0x00, 0x08, 0x00});
+        auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+        auto nextPoll = std::chrono::steady_clock::now();
+        uint8_t r[512];
+        while (!ok && std::chrono::steady_clock::now() < end) {
+            if (std::chrono::steady_clock::now() >= nextPoll) {
+                rd.mcuNfc(0x01, {0x00, 0x00, 0x08, 0x05, 0x00, 0xff, 0xff, 0x00, 0x01});
+                nextPoll += std::chrono::milliseconds(300);
+            }
+            int n = rd.readReport(r, sizeof(r), 30);
+            if (n < 66 || r[0] != 0x31 || r[49] != 0x2a) continue;
+            if (r[50] != 0 && err.empty()) err = "NFC error 0x" + hex(&r[50], 1, 0);
+            if (r[60] == 1) {
+                int len = r[64];
+                if (len <= 0 || len > 10 || 65 + len > n) continue;
+                uid = hex(&r[65], len, ':');
+                tagIc = r[62];
+                err.clear();
+                ok = true;
+            }
+        }
+        if (!ok && err.empty()) err = "No tag seen within " + std::to_string(timeoutMs / 1000) + " s";
+    } while (false);
+    // Always put the Joy-Con back the way hid-nintendo left it.
+    rd.mcuNfc(0x02, {0x00, 0x00, 0x08, 0x00}); usleep(50 * 1000);
+    rd.subcmd(0x22, {0x00}); usleep(50 * 1000);
+    rd.subcmd(0x03, {0x30});
+    rd.log.push_back("restored input mode 0x30, MCU off");
+    close(rd.fd);
+    if (ok) rd.log.push_back("tag " + uid);
+    return result(ok);
+}
+
+} // namespace nfc
+
 bool create_uinput_device() {
     const int profile = g_want_profile.load();
     const bool fallback = g_ps5_fallback.load();
@@ -788,6 +1188,9 @@ bool create_uinput_device() {
             break;
     }
     strncpy(usetup.name, name, sizeof(usetup.name) - 1);
+    ioctl(fd, UI_SET_PHYS, VIRTUAL_PHYS);
+    g_pad_id = usetup.id;
+    g_pad_name = name;
     if (ioctl(fd, UI_DEV_SETUP, &usetup) < 0) {
         std::lock_guard<std::mutex> lock(g_state_mutex);
         g_last_error = std::string("UI_DEV_SETUP failed: ") + strerror(errno);
@@ -833,6 +1236,7 @@ bool create_uinput_device() {
 }
 
 void destroy_uinput_device() {
+    destroy_imu_uinput(); // its identity belongs to this pad
     std::lock_guard<std::mutex> lock(g_emit_mutex);
     if (g_uinput_fd >= 0) {
         ioctl(g_uinput_fd, UI_DEV_DESTROY);
@@ -896,6 +1300,7 @@ void supervisor_loop() {
             ctx.th = std::thread(reader_loop, &ctx, role);
             LOGI("Grabbed role %d (%s)", role, name.c_str());
         }
+        supervise_imu();
         for (int i = 0; i < 10 && g_supervisor_running.load(); i++) usleep(100 * 1000);
     }
 }
@@ -961,6 +1366,7 @@ Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeStopMerge(JNIEnv
     if (g_supervisor_thread.joinable()) g_supervisor_thread.join();
     release_device(g_left);
     release_device(g_right);
+    release_imu();
     destroy_uinput_device();
     g_dpad_up = g_dpad_down = g_dpad_left = g_dpad_right = false;
 }
@@ -1015,6 +1421,12 @@ Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeIsEvdevReadable(
 }
 
 JNIEXPORT jstring JNICALL
+Java_com_eastonseidel_joyncon_shizuku_NfcNative_scan(JNIEnv *env, jobject, jint timeoutMs) {
+    std::string r = nfc::scan(timeoutMs < 1000 ? 1000 : (int) timeoutMs);
+    return env->NewStringUTF(r.c_str());
+}
+
+JNIEXPORT jstring JNICALL
 Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeGetStatusJson(JNIEnv *env, jobject) {
     std::ostringstream out;
     out << "{";
@@ -1031,6 +1443,12 @@ Java_com_eastonseidel_joyncon_shizuku_UInputBridgeService_nativeGetStatusJson(JN
         out << "\"profile\":\"" << profile_label(g_cur_profile.load()) << "\",";
         out << "\"captureLock\":" << (g_capture_only.load() ? "true" : "false") << ",";
         out << "\"ps5Fallback\":" << (g_cur_fallback.load() ? "true" : "false") << ",";
+        bool imuVirtual;
+        { std::lock_guard<std::mutex> il(g_imu_mutex); imuVirtual = g_imu_uinput_fd >= 0; }
+        out << "\"imu\":{\"grabbed\":" << (g_imu.grabbed.load() ? "true" : "false")
+            << ",\"name\":\"" << json_escape(g_imu.name) << "\""
+            << ",\"source\":\"" << gyro_label(g_gyro_src.load()) << "\""
+            << ",\"virtual\":" << (imuVirtual ? "true" : "false") << "},";
         // Keep lastRaw LAST: RootMain strips it to decide whether the rest of the status changed.
         out << "\"lastRaw\":{\"seq\":" << g_last_raw.seq
             << ",\"role\":\"" << (g_last_raw.role == ROLE_RIGHT ? "RIGHT" : "LEFT") << "\""

@@ -22,6 +22,13 @@ enum class AppTheme(val label: String) {
     PS5("PlayStation 5"),
 }
 
+/** Which engine runs the merge. */
+enum class EngineMode(val label: String) {
+    AUTO("Auto: root if this phone has it, otherwise Shizuku"),
+    ROOT("Root only (Magisk / KernelSU)"),
+    SHIZUKU("Shizuku only (no root)"),
+}
+
 /** Light or dark version of the chosen theme. */
 enum class ThemeMode(val label: String) { DARK("Dark"), LIGHT("Light"), SYSTEM("Follow phone") }
 
@@ -35,6 +42,9 @@ object AppPrefs {
     private const val FILE = "joyncon_ui"
     private const val KEY_THEME = "theme"
     private const val KEY_MODE = "theme_mode"
+    private const val KEY_ENGINE = "engine_mode"
+    private const val KEY_KEEP_ALIVE = "keep_alive"
+    private const val KEY_MERGE = "merge_enabled"
 
     private var prefs: SharedPreferences? = null
 
@@ -44,12 +54,26 @@ object AppPrefs {
     private val _mode = MutableStateFlow(ThemeMode.DARK)
     val mode: StateFlow<ThemeMode> = _mode
 
+    private val _engineMode = MutableStateFlow(EngineMode.AUTO)
+    val engineMode: StateFlow<EngineMode> = _engineMode
+
+    /** Keep the service (and its notification) running all the time, so Android doesn't kill JoynCon. */
+    private val _keepAlive = MutableStateFlow(true)
+    val keepAlive: StateFlow<Boolean> = _keepAlive
+
+    /** Connect was tapped (and not Disconnect): merge whenever both Joy-Cons are there, even after a reboot. */
+    private val _mergeEnabled = MutableStateFlow(false)
+    val mergeEnabled: StateFlow<Boolean> = _mergeEnabled
+
 
     fun init(context: Context) {
         val p = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         prefs = p
         _theme.value = AppTheme.values().firstOrNull { it.name == p.getString(KEY_THEME, null) } ?: AppTheme.METRO12
         _mode.value = ThemeMode.values().firstOrNull { it.name == p.getString(KEY_MODE, null) } ?: ThemeMode.DARK
+        _engineMode.value = EngineMode.values().firstOrNull { it.name == p.getString(KEY_ENGINE, null) } ?: EngineMode.AUTO
+        _keepAlive.value = p.getBoolean(KEY_KEEP_ALIVE, true)
+        _mergeEnabled.value = p.getBoolean(KEY_MERGE, false)
     }
 
     fun setTheme(theme: AppTheme) {
@@ -62,4 +86,19 @@ object AppPrefs {
         prefs?.edit()?.putString(KEY_MODE, mode.name)?.apply()
     }
 
+
+    fun setEngineMode(mode: EngineMode) {
+        _engineMode.value = mode
+        prefs?.edit()?.putString(KEY_ENGINE, mode.name)?.apply()
+    }
+
+    fun setKeepAlive(on: Boolean) {
+        _keepAlive.value = on
+        prefs?.edit()?.putBoolean(KEY_KEEP_ALIVE, on)?.apply()
+    }
+
+    fun setMergeEnabled(on: Boolean) {
+        _mergeEnabled.value = on
+        prefs?.edit()?.putBoolean(KEY_MERGE, on)?.apply()
+    }
 }

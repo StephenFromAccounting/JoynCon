@@ -36,4 +36,10 @@ interface IUInputBridge {
 
     /** Clears the log buffer (shell can, the app can't). */
     void clearLog();
+
+    /** Reads an NFC tag on the right Joy-Con (needs hidraw access = root). Result JSON. */
+    String nfcScan(int timeoutMs);
+
+    /** Doze whitelist + background app-ops for the given package, so Android doesn't kill it. */
+    String keepAlive(String packageName);
 }

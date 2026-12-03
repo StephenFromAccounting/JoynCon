@@ -1,10 +1,69 @@
 # Changelog
 
-All changes in the **root-overhaul** fork of [JoynCon](https://github.com/easton57/JoynCon) by Easton Seidel.
-Newest first. Each version is one commit on the `root-overhaul` branch, built on the upstream tag `v0.1.0`.
+Maintained by **Josiah Ball** (GitHub: [StephenFromAccounting](https://github.com/StephenFromAccounting)), a free hobby project.
+
+All changes in Josiah's fork of [JoynCon](https://github.com/easton57/JoynCon) by Easton Seidel.
+Newest first. Branches: `joycon-only` (root + Shizuku, Joy-Cons only, newest), `no-root` (Shizuku only),
+`root-overhaul` (root7 and earlier), all built on the upstream tag `v0.1.0`.
 The full debugging and build log is in [WORKLOG.md](WORKLOG.md).
 
 Legend: **Added** = new feature · **Changed** = works differently · **Fixed** = bug fix · **Removed**
+
+---
+
+## How JoynCon works (the process)
+
+1. Android sees each Joy-Con as its own controller. JoynCon opens both Joy-Cons' input nodes (`/dev/input/eventX`)
+   and **grabs** them, so games stop seeing two half-controllers.
+2. It creates one **virtual controller** with `/dev/uinput` and gives it a real controller's identity (Xbox, PS4,
+   Switch Pro…), so Android loads that controller's button layout and every game understands it.
+3. Every button and stick from either Joy-Con is translated and sent out on the virtual controller.
+4. Only one of these can open those files, so JoynCon needs one of two **engines**:
+   - **Root** (Magisk / KernelSU): the engine runs as its own root process. No Shizuku, no bridge.
+   - **Shizuku** (no root): the engine runs inside Shizuku's "bridge" process, which has the shell user's
+     `input` and `uhid` groups. Without root that's the only way in, so the bridge is used then.
+5. A foreground service with a **persistent notification** keeps it all alive while a game is open.
+
+---
+
+## 0.3.0-joycon — 3 Dec 2026 (branch `joycon-only`)
+
+Joy-Con-only edition: both engines in one app, built for a rooted Galaxy A51 (crDroid) and a stock Galaxy S22 Ultra.
+
+### Added
+- **Both engines, one app.** Setup > Engine: *Auto* (root if the phone has it, otherwise Shizuku), *Root only* or
+  *Shizuku only*. Root runs the native engine as its own root process with no Shizuku and no bridge; Shizuku keeps the
+  bridge because without root nothing else can reach the Joy-Cons. Starting one engine always stops the other.
+- **Persistent notification / Keep running** (on by default): the service starts when the app opens, after a reboot and
+  after an update, stays running with an ongoing notification (Connect / Disconnect and Quit buttons), and Android
+  restarts it if it's killed. A 5 s watchdog restarts the merge if the root daemon or the Shizuku bridge dies.
+  Connect is remembered, so after a reboot it merges again as soon as both Joy-Cons connect.
+- **Battery**: "Turn off battery optimisation" button, and "Whitelist from Doze" which uses root or Shizuku to run
+  `cmd deviceidle whitelist +` and allow background running (run automatically when the service starts). Samsung
+  "Never sleeping apps" steps on the card.
+- **Gyro / motion controls (Gyro & NFC screen):** the chosen Joy-Con's motion sensor (right by default, or left, or off)
+  is grabbed and passed through on a second virtual device with the same identity and `phys` as the virtual controller,
+  so Android attaches it to the merged controller as its gyroscope and accelerometer (Android joins input nodes whose
+  bus, vendor, product, version, unique ID and location all match). Same ranges and resolution as the Joy-Con, so values
+  come out in rad/s and m/s². Live gyro readout on the screen, read back exactly the way a game would.
+- **NFC (experimental, root):** "Scan tag" reads the UID and tag type of an amiibo / NFC tag on the right Joy-Con. It talks
+  to the Joy-Con's raw HID channel (`/dev/hidraw`), switches the Joy-Con to NFC/IR report mode (0x31), starts the NFC
+  chip, polls for a tag, then always puts the Joy-Con back to normal (report mode 0x30, NFC chip off). Runs in its own
+  root process so the merge keeps going. Shizuku can't open hidraw, so on the S22 it explains that it needs root.
+- **Changelog screen** in the app (this file) and a "How JoynCon works" section.
+- Diagnostics now show the gyro (IMU) nodes and `/dev/hidraw` access, for both engines.
+
+### Changed
+- Joy-Con-only: the app, notification and drawer are about Joy-Cons; nothing generic was added.
+- The Connect button means "merge whenever both Joy-Cons are there" (the service itself stays on for keep-alive).
+- Guided setup capture lock now stays on under root while setup is open (it used to lift after 10 s).
+- The accessibility bridge is moved to the bottom of Setup as a fallback only.
+- Version 0.3.0-joycon (versionCode 3), Shizuku bridge version 21.
+
+### Not yet
+- Gyro axis directions are passed through as the Joy-Con reports them; if a game's aim is mirrored, an invert option comes next.
+- NFC reads the tag ID only; reading the full amiibo data (NTAG215 pages) is the next step.
+- Switch 2 Joy-Cons: not started (next discussion).
 
 ---
 

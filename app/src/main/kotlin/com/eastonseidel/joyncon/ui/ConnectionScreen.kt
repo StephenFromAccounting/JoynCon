@@ -36,7 +36,7 @@ import com.eastonseidel.joyncon.model.ControllerProfile
 import com.eastonseidel.joyncon.model.RemapConfig
 import com.eastonseidel.joyncon.joycon.JoyConIds
 import com.eastonseidel.joyncon.service.ConnectionState
-import com.eastonseidel.joyncon.shizuku.BridgeClient
+import com.eastonseidel.joyncon.engine.Engine
 import com.eastonseidel.joyncon.shizuku.ShizukuHelper
 import com.eastonseidel.joyncon.shizuku.ShizukuState
 import com.eastonseidel.joyncon.ui.theme.LocalJoyConColors
@@ -59,16 +59,17 @@ fun ConnectionScreen() {
     }
 }
 
-/** Setup: Shizuku (the merge engine), diagnostics, and the buttons-only accessibility bridge fallback. */
+/** Setup: engine (root / Shizuku), keep-alive, Shizuku, diagnostics, and the buttons-only accessibility fallback. */
 @Composable
 fun SetupScreen() {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        EngineCard()
         ShizukuSetup()
         DiagnosticsCard()
-        Text("Wireless ADB (via Shizuku) accessibility bridge", style = MaterialTheme.typography.titleLarge)
+        Text("Fallback: accessibility bridge (buttons only, only if the merge can't run)", style = MaterialTheme.typography.titleLarge)
         BridgeSection()
     }
 }
@@ -170,7 +171,7 @@ private fun IdentifierTab() {
         Text("What the merge reads from each Joy-Con (tap Connect first).", style = MaterialTheme.typography.bodySmall)
         AppButton(onClick = {
             scope.launch {
-                val status = withContext(Dispatchers.IO) { BridgeClient.statusJson() }
+                val status = withContext(Dispatchers.IO) { Engine.statusJson() }
                 kernel = if (status == null) "The merge isn't connected. Tap Connect on the Mapping screen first." else formatKernel(status)
             }
         }) { Text("Read kernel codes") }
@@ -209,7 +210,7 @@ private fun ShizukuSetup() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val shizukuState by ShizukuHelper.state.collectAsState()
-    val bridgeStatus by BridgeClient.status.collectAsState()
+    val bridgeStatus by Engine.status.collectAsState()
     var output by remember { mutableStateOf<String?>(null) }
     val running = shizukuState != ShizukuState.NOT_INSTALLED && shizukuState != ShizukuState.NOT_RUNNING
 
@@ -233,7 +234,7 @@ private fun ShizukuSetup() {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AppButton(onClick = {
-                output = "Connecting through Shizuku…"
+                output = "Connecting…"
                 scope.launch { output = EngineControl.start(context) }
             }) { Text("Connect") }
             AppOutlinedButton(onClick = { output = EngineControl.stop(context) }) { Text("Disconnect") }
@@ -264,16 +265,16 @@ private fun DiagnosticsCard() {
     val scope = rememberCoroutineScope()
     var report by remember { mutableStateOf<String?>(null) }
     SectionCard("Diagnostics") {
-        Text("Checks uinput, /dev/input, groups, SELinux and the Joy-Con driver from inside the bridge.", style = MaterialTheme.typography.bodySmall)
+        Text("Checks uinput, /dev/input, hidraw (NFC), the gyro nodes, SELinux and the Joy-Con driver, from inside the engine (root or Shizuku bridge).", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AppButton(onClick = {
                 scope.launch {
                     report = "Running…"
-                    if (!BridgeClient.isBound) {
-                        BridgeClient.bind(context)
-                        repeat(32) { if (!BridgeClient.isBound) delay(250) }
+                    if (Engine.kind.value != com.eastonseidel.joyncon.engine.EngineKind.ROOT && !Engine.isBound) {
+                        Engine.bind(context)
+                        repeat(32) { if (!Engine.isBound) delay(250) }
                     }
-                    report = withContext(Dispatchers.IO) { BridgeClient.diagnostics() }
+                    report = withContext(Dispatchers.IO) { Engine.diagnostics() }
                         ?: "The bridge isn't connected. Check Shizuku is running and permission is granted (above), then try again."
                 }
             }) { Text("Run diagnostics") }

@@ -99,8 +99,25 @@ class UInputBridgeService : IUInputBridge.Stub() {
 
     override fun readLog(lines: Int): String = sh(
         "logcat -d -v time -t ${lines.coerceIn(10, 2000)} -s joyncon_native:V UInputBridgeService:V BridgeClient:V " +
-            "ShizukuServiceStarter:V UserServiceManager:V AndroidRuntime:E DEBUG:V"
+            "JoynConRoot:V ShizukuServiceStarter:V UserServiceManager:V AndroidRuntime:E DEBUG:V"
     )
+
+    /** Reads an NFC tag on the right Joy-Con. Needs /dev/hidraw access, i.e. root; as shell it explains why not. */
+    override fun nfcScan(timeoutMs: Int): String = NfcNative.scanOnce(timeoutMs)
+
+    /**
+     * Stops Android from putting JoynCon to sleep: Doze whitelist + background-run app-ops. Both are
+     * allowed for shell and root. Returns what each command said.
+     */
+    override fun keepAlive(packageName: String): String {
+        if (!packageName.matches(Regex("[A-Za-z0-9_.]+"))) return "bad package name"
+        return listOf(
+            "cmd deviceidle whitelist +$packageName",
+            "cmd appops set $packageName RUN_IN_BACKGROUND allow",
+            "cmd appops set $packageName RUN_ANY_IN_BACKGROUND allow",
+            "cmd appops set $packageName WAKE_LOCK allow",
+        ).joinToString("\n") { "$it -> " + sh("$it 2>&1").ifBlank { "ok" } }
+    }
 
     override fun clearLog() {
         sh("logcat -c")
@@ -120,6 +137,8 @@ class UInputBridgeService : IUInputBridge.Stub() {
         line("uinput open", if (isUinputWritable()) "OK (can create the virtual gamepad)" else "FAILED: " + uinputError())
         line("/dev/input read", if (isEvdevReadable()) "OK" else "FAILED (no /dev/input/event* node could be opened)")
         line("Joy-Con driver", joyConDriver())
+        line("Gyro (IMU) nodes", sh("getevent -p 2>/dev/null | grep -c 'Joy-Con IMU'").let { if (it == "0") "none (Joy-Cons off, or no hid-nintendo IMU support)" else "$it found" })
+        line("/dev/hidraw (NFC)", sh("ls -l /dev/hidraw* 2>&1 | head -4"))
         line("PS5 layout", if (ps5Fallback) "fallback (kernel has no CONFIG_HID_PLAYSTATION or it can't be read)" else "standard")
         appendLine()
         appendLine("-- Input devices the kernel sees (getevent -p, names only) --")

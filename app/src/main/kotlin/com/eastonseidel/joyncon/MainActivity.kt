@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Nfc
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Palette
@@ -48,12 +50,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.eastonseidel.joyncon.shizuku.BridgeClient
+import com.eastonseidel.joyncon.engine.Engine
 import com.eastonseidel.joyncon.service.ConnectionState
 import com.eastonseidel.joyncon.shizuku.ShizukuHelper
 import com.eastonseidel.joyncon.ui.AppVisibility
 import com.eastonseidel.joyncon.ui.ConnectionScreen
+import com.eastonseidel.joyncon.ui.ChangelogScreen
 import com.eastonseidel.joyncon.ui.ConsoleScreen
+import com.eastonseidel.joyncon.ui.ExtrasScreen
+import com.eastonseidel.joyncon.data.AppPrefs
+import com.eastonseidel.joyncon.service.MergeForegroundService
 import com.eastonseidel.joyncon.ui.EngineIndicator
 import com.eastonseidel.joyncon.ui.MappingsScreen
 import com.eastonseidel.joyncon.ui.SetupScreen
@@ -73,6 +79,8 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        // Persistent notification: the service runs whenever the app has been opened (Keep running on).
+        if (AppPrefs.keepAlive.value || AppPrefs.mergeEnabled.value) MergeForegroundService.ensureRunning(this)
 
         setContent {
             JoynConTheme {
@@ -99,7 +107,7 @@ class MainActivity : ComponentActivity() {
         ShizukuHelper.refreshState()
         ConnectionState.rescan()
         // Re-attach to a bridge that kept merging while the app was closed, so the screen shows it.
-        BridgeClient.attachIfRunning(this)
+        Engine.attachIfRunning(this)
     }
 }
 
@@ -108,7 +116,9 @@ private enum class Screen(val title: String) {
     MAPPINGS("Mapping"),
     CONNECTION("Connection"),
     SETUP("Setup"),
+    EXTRAS("Gyro & NFC"),
     THEMES("Themes"),
+    CHANGELOG("Changelog"),
     CONSOLE("Verbose console"),
 }
 
@@ -132,7 +142,7 @@ private fun AppShell() {
             ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface, drawerShape = MaterialTheme.shapes.extraLarge) {
               Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "JoynCon",
+                    "JoynCon · Joy-Con edition",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 28.dp, top = 24.dp, bottom = 16.dp),
@@ -146,7 +156,9 @@ private fun AppShell() {
                                     Screen.MAPPINGS -> Icons.Filled.SportsEsports
                                     Screen.CONNECTION -> Icons.Filled.Link
                                     Screen.SETUP -> Icons.Filled.Settings
+                                    Screen.EXTRAS -> Icons.Filled.Nfc
                                     Screen.THEMES -> Icons.Filled.Palette
+                                    Screen.CHANGELOG -> Icons.Filled.History
                                     Screen.CONSOLE -> Icons.Filled.Code
                                 },
                                 contentDescription = null,
@@ -188,7 +200,9 @@ private fun AppShell() {
                         Screen.MAPPINGS -> MappingsScreen(onImmersiveChange = { immersive = it })
                         Screen.CONNECTION -> ConnectionScreen()
                         Screen.SETUP -> SetupScreen()
+                        Screen.EXTRAS -> ExtrasScreen()
                         Screen.THEMES -> ThemesScreen()
+                        Screen.CHANGELOG -> ChangelogScreen()
                         Screen.CONSOLE -> ConsoleScreen()
                     }
                 }

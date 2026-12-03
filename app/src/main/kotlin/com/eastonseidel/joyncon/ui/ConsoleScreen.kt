@@ -27,7 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import com.eastonseidel.joyncon.shizuku.BridgeClient
+import com.eastonseidel.joyncon.engine.Engine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -39,8 +39,8 @@ private enum class Source(val label: String) { BRIDGE_LOG("Bridge log"), STATUS(
 private suspend fun read(source: Source): String = withContext(Dispatchers.IO) {
     when (source) {
         // The bridge runs as shell, so it can read the merge engine's log lines; the app can't.
-        Source.BRIDGE_LOG -> BridgeClient.readLog(300) ?: "The bridge isn't connected. Tap Connect on the Mapping screen first."
-        Source.STATUS -> BridgeClient.statusJson() ?: "The bridge isn't connected."
+        Source.BRIDGE_LOG -> Engine.readLog(300) ?: "The bridge isn't connected. Tap Connect on the Mapping screen first."
+        Source.STATUS -> Engine.statusJson() ?: "The bridge isn't connected."
         // An app can always read its OWN log lines.
         Source.APP_LOG -> runCatching {
             val p = ProcessBuilder("logcat", "-d", "-v", "time", "-t", "300").redirectErrorStream(true).start()
@@ -81,7 +81,7 @@ fun ConsoleScreen() {
             }) { Text("Copy") }
             AppOutlinedButton(onClick = {
                 scope.launch {
-                    if (source == Source.BRIDGE_LOG) withContext(Dispatchers.IO) { BridgeClient.clearLog() }
+                    if (source == Source.BRIDGE_LOG) withContext(Dispatchers.IO) { Engine.clearLog() }
                     text = ""
                 }
             }) { Text("Clear") }

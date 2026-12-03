@@ -62,6 +62,7 @@ object MappingJson {
             put("rightCal", calJson(config.rightStickCalibration))
             put("axisLayout", config.axisLayout)
             put("profile", config.profile)
+            put("gyro", config.gyro)
         }.toString()
     }
 
