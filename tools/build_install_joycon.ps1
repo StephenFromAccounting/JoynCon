@@ -1,6 +1,7 @@
 # JoynCon Joy-Con edition (branch joycon-only): download fresh, clean build, install on every connected phone
 # (Galaxy S22 Ultra over Shizuku, rooted A51, or both).
-# Run with:  irm https://raw.githubusercontent.com/StephenFromAccounting/JoynCon/joycon-only/tools/build_install_joycon.ps1 | iex
+# Build only, no install:  $env:JC_NOINSTALL=1; irm https://raw.githubusercontent.com/StephenFromAccounting/JoynCon/joycon-only/tools/build_install_joycon.ps1 | iex
+# Build + install, run with:  irm https://raw.githubusercontent.com/StephenFromAccounting/JoynCon/joycon-only/tools/build_install_joycon.ps1 | iex
 # Continue, not Stop: Windows PowerShell 5.1 turns any stderr text from adb/gradle into a fatal error
 # under Stop. Every step checks its own result and throws on failure instead.
 $ErrorActionPreference = "Continue"
@@ -50,6 +51,8 @@ try {
     $apk = "$exp\JoynCon-joycon.apk"
     Copy-Item .\app\build\outputs\apk\debug\app-debug.apk $apk -Force -ErrorAction Stop
     Write-Host "APK: $apk" -ForegroundColor Green
+
+    if ($env:JC_NOINSTALL -eq "1") { Write-Host "`nBuild only (JC_NOINSTALL=1): nothing installed. APK: $apk" -ForegroundColor Green; return }
 
     Step "Install on every connected phone"
     & $adb start-server | Out-Null
