@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Menu
@@ -145,7 +145,7 @@ private fun AppShell() {
                                 when (s) {
                                     Screen.MAPPINGS -> Icons.Filled.SportsEsports
                                     Screen.CONNECTION -> Icons.Filled.Link
-                                    Screen.SETUP -> Icons.Filled.Build
+                                    Screen.SETUP -> Icons.Filled.Settings
                                     Screen.THEMES -> Icons.Filled.Palette
                                     Screen.CONSOLE -> Icons.Filled.Code
                                 },
