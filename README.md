@@ -18,7 +18,15 @@
 
 > **This is a fork**, maintained by **Josiah Ball** (GitHub: [StephenFromAccounting](https://github.com/StephenFromAccounting)) as a free hobby project.
 > JoynCon was created by **Easton Seidel** — original project:
-> [easton57/JoynCon](https://github.com/easton57/JoynCon). This fork (`root-overhaul` branch) adds a
+> [easton57/JoynCon](https://github.com/easton57/JoynCon).
+>
+> **Branch `joycon-only` (newest, 0.3.0-joycon):** the Joy-Con edition. One app with both engines (root daemon on
+> rooted phones, Shizuku bridge on stock phones like the Galaxy S22 Ultra), an always-on service with a persistent
+> notification so the phone doesn't kill it, **gyro / motion passthrough**, an experimental **NFC tag reader** (root),
+> and the changelog inside the app. Build + install on Windows:
+> `irm https://raw.githubusercontent.com/StephenFromAccounting/JoynCon/joycon-only/tools/build_install_joycon.ps1 | iex`
+>
+> The older `root-overhaul` branch adds a
 > root engine, a guided configurator, controller profiles, a new interface and themes. Every change is
 > listed in [CHANGELOG.md](CHANGELOG.md), with the full debugging story in [WORKLOG.md](WORKLOG.md).
 
