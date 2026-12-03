@@ -1,6 +1,8 @@
 # JoynCon no-root: download fresh, clean build, reinstall on the Galaxy S22 Ultra (SM-S908*).
 # Run with:  irm https://raw.githubusercontent.com/StephenFromAccounting/JoynCon/no-root/tools/build_install_s22.ps1 | iex
-$ErrorActionPreference = "Stop"
+# Continue, not Stop: Windows PowerShell 5.1 turns any stderr text from adb/git/gradle into a fatal
+# error under Stop. Every step checks its own result and throws on failure instead.
+$ErrorActionPreference = "Continue"
 function Step($m) { Write-Host "`n=== $m ===" -ForegroundColor Cyan }
 
 try {
@@ -15,7 +17,7 @@ try {
     Step "Download a fresh copy of the no-root branch"
     $src = "$HOME\Documents\JoynCon-noroot"
     Set-Location $HOME
-    if (Test-Path $src) { Remove-Item $src -Recurse -Force }
+    if (Test-Path $src) { Remove-Item $src -Recurse -Force -ErrorAction Stop }
     git clone -q -b no-root https://github.com/StephenFromAccounting/JoynCon.git $src
     if ($LASTEXITCODE -ne 0) { throw "git clone failed" }
     Set-Location $src
@@ -23,19 +25,17 @@ try {
     Write-Host "Code: $(git log -1 --format='%h %s')"
 
     Step "Clean build (a few minutes)"
-    $exp = "$HOME\Documents\JoynCon\export"; New-Item -ItemType Directory -Force $exp | Out-Null
+    $exp = "$HOME\Documents\JoynCon\export"; New-Item -ItemType Directory -Force $exp -ErrorAction Stop | Out-Null
     $log = "$exp\build-noroot.log"
-    $ErrorActionPreference = "Continue"
     & .\gradlew.bat clean assembleDebug --no-daemon 2>&1 | Tee-Object -FilePath $log
     $ok = ($LASTEXITCODE -eq 0)
-    $ErrorActionPreference = "Stop"
     if (!$ok) {
         Write-Host "`nBUILD ERRORS:" -ForegroundColor Red
         Select-String -Path $log -Pattern '^e: |error:|What went wrong' -Context 0,3 | Select-Object -First 10 | ForEach-Object { $_.Line; $_.Context.PostContext }
         throw "Build failed - paste the lines above to Claude. Full log: $log"
     }
     $apk = "$exp\JoynCon-0.2.0-noroot.apk"
-    Copy-Item .\app\build\outputs\apk\debug\app-debug.apk $apk -Force
+    Copy-Item .\app\build\outputs\apk\debug\app-debug.apk $apk -Force -ErrorAction Stop
 
     Step "Find the S22 Ultra"
     & $adb start-server | Out-Null
