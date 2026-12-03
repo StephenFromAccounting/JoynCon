@@ -16,7 +16,8 @@
 
 ---
 
-> **This is a fork.** JoynCon was created by **Easton Seidel** — original project:
+> **This is a fork**, maintained by **Josiah Ball** (GitHub: [StephenFromAccounting](https://github.com/StephenFromAccounting)) as a free hobby project.
+> JoynCon was created by **Easton Seidel** — original project:
 > [easton57/JoynCon](https://github.com/easton57/JoynCon). This fork (`root-overhaul` branch) adds a
 > root engine, a guided configurator, controller profiles, a new interface and themes. Every change is
 > listed in [CHANGELOG.md](CHANGELOG.md), with the full debugging story in [WORKLOG.md](WORKLOG.md).
@@ -283,7 +284,7 @@ WORKLOG.md                   the full debugging and build log
 
 - **JoynCon** © **Easton Seidel** — original app, native merge engine and Shizuku design:
   [github.com/easton57/JoynCon](https://github.com/easton57/JoynCon).
-- **Root overhaul (this fork):** Josiah Ball, built with Claude (Anthropic).
+- **Fork maintainer:** **Josiah Ball** (GitHub: [StephenFromAccounting](https://github.com/StephenFromAccounting)). Root mode, no-root Shizuku edition, guided setup, profiles, interface, themes and docs. A free hobby project, no money involved. Built with Claude (Anthropic).
 - Uses [Shizuku](https://github.com/RikkaApps/Shizuku); controller layouts are from AOSP.
 
 The upstream repository has **no licence file**, so all rights stay with the original author. This fork is shared
