@@ -26,6 +26,23 @@ Legend: **Added** = new feature · **Changed** = works differently · **Fixed** 
 
 ---
 
+## 0.3.3-joycon — 3 Dec 2026 (branch `joycon-only`)
+
+### Added
+- **3D Joy-Cons** on the Controller test screen: a left and a right Joy-Con model, each turned by **its own** Joy-Con's
+  gyro and accelerometer, so they move independently.
+  - Built in code from Nintendo's measurements: 102 mm tall × 35.9 mm wide, 13.9 mm body thickness (28.4 mm is only with
+    the stick). The rail side is straight, the outer corners rounded, there's a stick ring on the front, and a pixel-font
+    **L** / **R** in the bottom outer corner.
+  - Two looks: **8-bit** (rendered small and scaled up with hard pixels, 4-level shading) or **Outline** (lines only).
+  - Motion: gyro integration with a light accelerometer correction so it doesn't drift off level. **Recentre** points them
+    straight and makes your current grip count as level. X / Y / Z flip buttons if a twist turns the wrong way.
+  - "Each on its own" (on by default) pauses the merged controller's gyro while the screen is open, so Android hands both
+    Joy-Cons' motion sensors to the app; your gyro setting comes back when you leave.
+- Version 0.3.3-joycon (versionCode 6).
+
+---
+
 ## 0.3.2-joycon — 3 Dec 2026 (branch `joycon-only`)
 
 ### Added

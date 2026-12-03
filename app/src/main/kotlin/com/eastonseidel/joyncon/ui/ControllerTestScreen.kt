@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.eastonseidel.joyncon.R
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Every control drawn on the test picture (assets: res/drawable-nodpi/controller_test.jpg). */
@@ -232,6 +233,7 @@ fun ControllerTestScreen() {
         }
         ControllerPicture()
         Text(bus.lastEvent, fontWeight = FontWeight.SemiBold)
+        JoyCons3DTest()
         GyroTest()
         NfcTest()
         Text(
@@ -398,5 +400,91 @@ private fun NfcTest() {
             }
         }) { Text(if (busy) "Waiting for a tag…" else "Test NFC") }
         bus.nfcResult?.let { Text(it, fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+/**
+ * Two 3D Joy-Cons, each turned by ITS OWN Joy-Con's gyro and accelerometer (not the merged one), so
+ * they move independently. While "Each on its own" is on, the engine stops taking one Joy-Con's
+ * motion sensor for the merged controller (gyro set to Off), so Android can hand both to this screen;
+ * the previous gyro setting comes back when it's switched off or the screen closes.
+ */
+@Composable
+private fun JoyCons3DTest() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val repo = androidx.compose.runtime.remember { com.eastonseidel.joyncon.data.RemapRepository(context.applicationContext) }
+    var independent by androidx.compose.runtime.remember { mutableStateOf(true) }
+    var style by androidx.compose.runtime.remember { mutableStateOf(ModelStyle.PIXEL) }
+    var refresh by androidx.compose.runtime.remember { mutableStateOf(0) }
+    val left = androidx.compose.runtime.remember { JoyConOrientation() }
+    val right = androidx.compose.runtime.remember { JoyConOrientation() }
+    var invX by androidx.compose.runtime.remember { mutableStateOf(false) }
+    var invY by androidx.compose.runtime.remember { mutableStateOf(false) }
+    var invZ by androidx.compose.runtime.remember { mutableStateOf(false) }
+    for (o in listOf(left, right)) { o.invertX = invX; o.invertY = invY; o.invertZ = invZ }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(3_000); refresh++ } }
+
+    // Free both Joy-Cons' motion sensors from the merge while independent mode is on.
+    DisposableEffect(independent) {
+        val app = context.applicationContext
+        var saved: com.eastonseidel.joyncon.model.RemapConfig? = null
+        val job = if (independent) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            val cfg = repo.configFlow.first()
+            saved = cfg
+            com.eastonseidel.joyncon.engine.Engine.updateMapping(com.eastonseidel.joyncon.data.MappingJson.encode(cfg.copy(gyro = "OFF")))
+        } else null
+        onDispose {
+            job?.cancel()
+            val back = saved
+            if (independent) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                val cfg = back ?: com.eastonseidel.joyncon.data.RemapRepository(app).configFlow.first()
+                com.eastonseidel.joyncon.engine.Engine.updateMapping(com.eastonseidel.joyncon.data.MappingJson.encode(cfg))
+            }
+        }
+    }
+
+    val leftName = rememberJoyConMotion(JoyConSide.LEFT, left, refresh)
+    val rightName = rememberJoyConMotion(JoyConSide.RIGHT, right, refresh)
+    val outlineColor = MaterialTheme.colorScheme.onSurface
+
+    SectionCard("3D Joy-Cons (each one on its own gyro)") {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                JoyCon3DView(JoyConSide.LEFT, left, style, Modifier.fillMaxWidth(), outlineColor)
+                Text(if (leftName != null) "(L) live" else "(L) no gyro", style = MaterialTheme.typography.labelSmall)
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                JoyCon3DView(JoyConSide.RIGHT, right, style, Modifier.fillMaxWidth(), outlineColor)
+                Text(if (rightName != null) "(R) live" else "(R) no gyro", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppButton(onClick = { left.recenter(); right.recenter() }) { Text("Recentre") }
+            AppOutlinedButton(onClick = { style = if (style == ModelStyle.PIXEL) ModelStyle.OUTLINE else ModelStyle.PIXEL }) {
+                Text(if (style == ModelStyle.PIXEL) "Outline" else "8-bit")
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Each on its own", Modifier.weight(1f))
+            androidx.compose.material3.Switch(checked = independent, onCheckedChange = { independent = it })
+        }
+        Text(
+            if (independent) "The merged controller's gyro is paused while this is on, so both Joy-Cons can be read separately."
+            else "Off: the engine keeps one Joy-Con's gyro for games; that Joy-Con's model may stop moving.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text("If a twist turns the model the wrong way, flip that axis:", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppOutlinedButton(onClick = { invX = !invX }) { Text("X " + if (invX) "flipped" else "normal") }
+            AppOutlinedButton(onClick = { invY = !invY }) { Text("Y " + if (invY) "flipped" else "normal") }
+            AppOutlinedButton(onClick = { invZ = !invZ }) { Text("Z " + if (invZ) "flipped" else "normal") }
+        }
+        if (leftName == null || rightName == null) {
+            Text(
+                "A model that says \"no gyro\" isn't getting motion data: pair that Joy-Con, keep \"Each on its own\" on, and wait a few seconds.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
 }
