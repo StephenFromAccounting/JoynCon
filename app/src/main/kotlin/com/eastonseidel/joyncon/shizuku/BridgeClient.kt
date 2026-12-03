@@ -76,7 +76,12 @@ object BridgeClient {
     }
 
     private val connection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName, service: IBinder) {
+        override fun onServiceConnected(name: ComponentName, service: IBinder?) {
+            if (service == null || !service.pingBinder()) {
+                bindRequested = false
+                _status.value = _status.value.copy(bound = false, lastError = "Shizuku returned no bridge. Restart Shizuku and tap Connect again.")
+                return
+            }
             val b = IUInputBridge.Stub.asInterface(service)
             bridge = b
             runCatching { b.setCallback(callback) }
@@ -101,11 +106,13 @@ object BridgeClient {
         if (ShizukuHelper.state.value != ShizukuState.READY) return
         if (_status.value.bound) return
         val now = SystemClock.elapsedRealtime()
-        // FIX: a bridge that died during startup never calls onServiceDisconnected, which left
-        // bindRequested stuck at true forever and made "Reconnect bridge" a silent no-op.
-        // After 5 s without a connection, drop the stale request and bind again.
-        if (bindRequested && now - bindRequestedAt < 5_000) return
-        if (bindRequested) runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
+        // A bridge that died during startup never calls onServiceDisconnected, which left
+        // bindRequested stuck at true forever. After 10 s without a connection, drop the stale
+        // request and bind again. remove=false: only forget our local connection - never kill a
+        // daemon that may already be merging (a slow first start must not be killed and respawned
+        // in a loop by the merge service's 5 s retry).
+        if (bindRequested && now - bindRequestedAt < 10_000) return
+        if (bindRequested) runCatching { Shizuku.unbindUserService(userServiceArgs, connection, false) }
         bindRequested = true
         bindRequestedAt = now
         runCatching { Shizuku.bindUserService(userServiceArgs, connection) }.onFailure {
@@ -120,12 +127,19 @@ object BridgeClient {
      * killed) without starting anything new. Shizuku only reuses a daemon with the same version,
      * and a bind with no daemon running would start an idle bridge, so only bind when one exists.
      */
-    fun attachIfRunning(context: Context) {
+    fun attachIfRunning(@Suppress("UNUSED_PARAMETER") context: Context) {
         if (bridge != null || ShizukuHelper.state.value != ShizukuState.READY) return
+        if (bindRequested) return
+        // peekUserService registers [connection] and, when a bridge is running, connects it (no new
+        // process is ever started). Count it as a pending bind so bind() doesn't connect twice;
+        // if no callback arrives, bind()'s 10 s timeout retries normally.
         val running = runCatching {
             Shizuku.peekUserService(userServiceArgs, connection)
         }.getOrDefault(-1)
-        if (running >= 0) bind(context) // -1 = no bridge running
+        if (running >= 0) {
+            bindRequested = true
+            bindRequestedAt = SystemClock.elapsedRealtime()
+        }
     }
 
     fun unbind() {
