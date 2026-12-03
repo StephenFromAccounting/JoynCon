@@ -49,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.eastonseidel.joyncon.shizuku.BridgeClient
-import com.eastonseidel.joyncon.ui.AppVisibility
 import com.eastonseidel.joyncon.service.ConnectionState
 import com.eastonseidel.joyncon.shizuku.ShizukuHelper
 import com.eastonseidel.joyncon.ui.AppVisibility
