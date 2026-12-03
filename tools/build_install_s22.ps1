@@ -14,15 +14,26 @@ try {
     $adb = "$HOME\Documents\scrcpy-win64-v4.1\adb.exe"
     if (!(Test-Path $adb)) { throw "adb not found at $adb" }
 
-    Step "Download a fresh copy of the no-root branch"
+    Step "Download a fresh copy of the no-root branch (zip, no git needed)"
     $src = "$HOME\Documents\JoynCon-noroot"
+    $zip = "$HOME\Documents\JoynCon-no-root.zip"
     Set-Location $HOME
     if (Test-Path $src) { Remove-Item $src -Recurse -Force -ErrorAction Stop }
-    git clone -q -b no-root https://github.com/StephenFromAccounting/JoynCon.git $src
-    if ($LASTEXITCODE -ne 0) { throw "git clone failed" }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $got = $false
+    foreach ($try in 1..3) {
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/StephenFromAccounting/JoynCon/archive/refs/heads/no-root.zip" -OutFile $zip -ErrorAction Stop
+            $got = $true; break
+        } catch { Write-Host "Download attempt $try failed: $($_.Exception.Message)" -ForegroundColor Yellow; Start-Sleep 3 }
+    }
+    if (!$got) { throw "Could not download the code from GitHub. If NordVPN is on, turn it off and run again." }
+    Expand-Archive $zip "$HOME\Documents\_jc_tmp" -Force -ErrorAction Stop
+    Move-Item "$HOME\Documents\_jc_tmp\JoynCon-no-root" $src -ErrorAction Stop
+    Remove-Item "$HOME\Documents\_jc_tmp", $zip -Recurse -Force -ErrorAction SilentlyContinue
     Set-Location $src
     "sdk.dir=C:\\Android" | Set-Content local.properties
-    Write-Host "Code: $(git log -1 --format='%h %s')"
+    Write-Host "Code downloaded to $src"
 
     Step "Clean build (a few minutes)"
     $exp = "$HOME\Documents\JoynCon\export"; New-Item -ItemType Directory -Force $exp -ErrorAction Stop | Out-Null
