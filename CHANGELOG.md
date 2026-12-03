@@ -26,6 +26,20 @@ Legend: **Added** = new feature · **Changed** = works differently · **Fixed** 
 
 ---
 
+## 0.4.1-joycon — 3 Dec 2026 (branch `joycon-only`)
+
+### Fixed
+- **Root engine on the A51**: the app no longer runs `su` while it starts in the background (boot, Shizuku provider), where
+  Magisk can't show its prompt and can record a denial, leaving the app stuck on Shizuku. Root is checked when JoynCon is on
+  screen.
+
+### Added
+- Setup > Engine: **Request root** button (shows the Magisk prompt, says exactly what to switch on if denied).
+- Build script: on a Magisk phone it grants JoynCon root through adb right after installing and prints the result.
+- Version 0.4.1-joycon (versionCode 9).
+
+---
+
 ## 0.4.0-joycon — 3 Dec 2026 (branch `joycon-only`)
 
 ### Fixed

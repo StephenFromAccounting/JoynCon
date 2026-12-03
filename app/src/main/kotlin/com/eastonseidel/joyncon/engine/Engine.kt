@@ -50,8 +50,12 @@ object Engine {
         scope.launch {
             BridgeClient.status.collect { if (_kind.value != EngineKind.ROOT) _status.value = it }
         }
-        scope.launch { resolve() }
+        // No su here: the app process can start in the background (boot, Shizuku provider), where
+        // Magisk can't show its prompt and may record a denial. MainActivity resolves on resume.
     }
+
+    /** Called from the foreground (MainActivity.onResume), so Magisk's prompt can show. */
+    fun resolveAsync() { scope.launch { resolve() } }
 
     val label: String get() = _kind.value?.label ?: "ENGINE"
 

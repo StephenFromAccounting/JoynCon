@@ -118,6 +118,8 @@ class MainActivity : ComponentActivity() {
         ConnectionState.rescan()
         // Re-attach to a bridge that kept merging while the app was closed, so the screen shows it.
         Engine.attachIfRunning(this)
+        // Root check / Magisk prompt only while JoynCon is on screen.
+        com.eastonseidel.joyncon.engine.Engine.resolveAsync()
     }
 }
 

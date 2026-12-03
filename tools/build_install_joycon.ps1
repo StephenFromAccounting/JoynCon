@@ -77,6 +77,20 @@ try {
             $out = (& $adb -s $serial install $apk 2>&1 | Out-String)
         }
         if ($out -notmatch "Success") { Write-Host "Install failed on ${model}: $out" -ForegroundColor Red; continue }
+        # Rooted phone (Magisk): grant JoynCon root up front so the root engine works on the first Connect.
+        $rootId = (& $adb -s $serial shell "su -c id" 2>&1 | Out-String)
+        if ($rootId -match "uid=0") {
+            $uidLine = (& $adb -s $serial shell pm list packages -U $pkg | Out-String)
+            if ($uidLine -match "uid:(\d+)") {
+                $uid = $matches[1]
+                & $adb -s $serial shell "su -c `"magisk --sqlite 'REPLACE INTO policies (uid,policy,until,logging,notification) VALUES($uid,2,0,1,1)'`"" 2>&1 | Out-Null
+                $chk = (& $adb -s $serial shell "su -c `"magisk --sqlite 'SELECT uid,policy FROM policies WHERE uid=$uid'`"" 2>&1 | Out-String).Trim()
+                Write-Host "Root (Magisk) grant for uid ${uid}: $chk" -ForegroundColor Green
+                Write-Host "  (if that line is empty, open Magisk > Superuser and switch JoynCon on, or allow the prompt on first Connect)"
+            }
+        } else {
+            Write-Host "No adb root on $model (fine for Shizuku phones)."
+        }
         & $adb -s $serial shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 2>&1 | Out-Null
         $v = ((& $adb -s $serial shell dumpsys package $pkg) -match "versionName" | Select-Object -First 1)
         Write-Host "INSTALLED on $model ($serial) - $("$v".Trim())" -ForegroundColor Green

@@ -63,6 +63,18 @@ fun EngineCard() {
         StatusLight("Root (su) available", rootGranted, detail = if (rootGranted == null) "not checked yet" else null)
         StatusLight("Root daemon running", rootRunning)
         Text("In use now: ${kind?.label ?: "deciding…"}", style = MaterialTheme.typography.labelLarge)
+        var rootMsg by remember { mutableStateOf<String?>(null) }
+        AppButton(onClick = {
+            rootMsg = "Asking for root… (allow JoynCon in the Magisk prompt)"
+            scope.launch {
+                val k = Engine.resolve()
+                rootMsg = when {
+                    RootState.granted.value == true -> "Root OK. Engine: ${k.label}." + if (k != com.eastonseidel.joyncon.engine.EngineKind.ROOT) " Pick Auto or Root only above to use it." else ""
+                    else -> "No root. Open Magisk > Superuser, find JoynCon (com.joyncon.ts_jconly) and switch it ON, then tap this again."
+                }
+            }
+        }) { Text("Request root") }
+        rootMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
 
     KeepAliveCard()
