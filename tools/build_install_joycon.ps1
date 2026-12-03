@@ -5,6 +5,8 @@
 # Continue, not Stop: Windows PowerShell 5.1 turns any stderr text from adb/gradle into a fatal error
 # under Stop. Every step checks its own result and throws on failure instead.
 $ErrorActionPreference = "Continue"
+# The progress bar makes Invoke-WebRequest in PowerShell 5.1 many times slower; hide it.
+$ProgressPreference = "SilentlyContinue"
 function Step($m) { Write-Host "`n=== $m ===" -ForegroundColor Cyan }
 $branch = "joycon-only"
 $pkg = "com.joyncon.ts_jconly"
@@ -27,7 +29,7 @@ try {
     $got = $false
     foreach ($try in 1..3) {
         try {
-            Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/StephenFromAccounting/JoynCon/archive/refs/heads/$branch.zip" -OutFile $zip -ErrorAction Stop
+            Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/StephenFromAccounting/JoynCon/archive/refs/heads/$branch.zip" -OutFile $zip -TimeoutSec 180 -ErrorAction Stop
             $got = $true; break
         } catch { Write-Host "Download attempt $try failed: $($_.Exception.Message)" -ForegroundColor Yellow; Start-Sleep 3 }
     }
