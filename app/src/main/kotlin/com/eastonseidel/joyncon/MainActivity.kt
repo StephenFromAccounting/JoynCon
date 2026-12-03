@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Nfc
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Menu
@@ -56,6 +57,8 @@ import com.eastonseidel.joyncon.shizuku.ShizukuHelper
 import com.eastonseidel.joyncon.ui.AppVisibility
 import com.eastonseidel.joyncon.ui.ConnectionScreen
 import com.eastonseidel.joyncon.ui.ChangelogScreen
+import com.eastonseidel.joyncon.ui.ControllerTestBus
+import com.eastonseidel.joyncon.ui.ControllerTestScreen
 import com.eastonseidel.joyncon.ui.ConsoleScreen
 import com.eastonseidel.joyncon.ui.ExtrasScreen
 import com.eastonseidel.joyncon.data.AppPrefs
@@ -89,6 +92,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Controller test screen: it sees every gamepad event first, and keeps it (so B can't go Back).
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        ControllerTestBus.onKey(event) || super.dispatchKeyEvent(event)
+
+    override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean =
+        ControllerTestBus.onMotion(event) || super.dispatchGenericMotionEvent(event)
+
     override fun onStart() {
         super.onStart()
         AppVisibility.foreground = true
@@ -117,6 +127,7 @@ private enum class Screen(val title: String) {
     CONNECTION("Connection"),
     SETUP("Setup"),
     EXTRAS("Gyro & NFC"),
+    TEST("Controller test"),
     THEMES("Themes"),
     CHANGELOG("Changelog"),
     CONSOLE("Verbose console"),
@@ -157,6 +168,7 @@ private fun AppShell() {
                                     Screen.CONNECTION -> Icons.Filled.Link
                                     Screen.SETUP -> Icons.Filled.Settings
                                     Screen.EXTRAS -> Icons.Filled.Nfc
+                                    Screen.TEST -> Icons.Filled.Gamepad
                                     Screen.THEMES -> Icons.Filled.Palette
                                     Screen.CHANGELOG -> Icons.Filled.History
                                     Screen.CONSOLE -> Icons.Filled.Code
@@ -201,6 +213,7 @@ private fun AppShell() {
                         Screen.CONNECTION -> ConnectionScreen()
                         Screen.SETUP -> SetupScreen()
                         Screen.EXTRAS -> ExtrasScreen()
+                        Screen.TEST -> ControllerTestScreen()
                         Screen.THEMES -> ThemesScreen()
                         Screen.CHANGELOG -> ChangelogScreen()
                         Screen.CONSOLE -> ConsoleScreen()

@@ -26,6 +26,22 @@ Legend: **Added** = new feature · **Changed** = works differently · **Fixed** 
 
 ---
 
+## 0.3.2-joycon — 3 Dec 2026 (branch `joycon-only`)
+
+### Added
+- **Controller test** screen (menu): a full test suite on a picture of the Joy-Cons in the grip (front and top view).
+  - Every control has a barrier around it: grey = not tested yet, highlighted = held now, green = has worked.
+  - Pressing a button puts a ⚫ on it: A, B, X, Y, L, R, ZL, ZR, −, +, Home, Capture, the D-pad and both stick clicks.
+  - Both sticks always show a ⚫ centred in the stick circle that moves with the stick's live data.
+  - **Gyro test**: ⚫ in a circle moves as you twist the Joy-Cons, read from the merged controller like a game would.
+  - **NFC test**: hold an amiibo / tag on the right stick; passes when its ID is read (root).
+  - "Tested x / 20", the list of controls not tested yet, live stick / trigger / gyro numbers, and Reset.
+  - It reads what Android receives (Joy-Cons → engine → virtual controller → Android), and keeps those events while
+    it's open, so B or − can't throw you out of the screen.
+- Version 0.3.2-joycon (versionCode 5).
+
+---
+
 ## 0.3.1-joycon — 3 Dec 2026 (branch `joycon-only`)
 
 ### Added

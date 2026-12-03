@@ -150,7 +150,7 @@ private fun LiveGyro() {
 }
 
 /** First gamepad (not a raw Joy-Con, which is grabbed) whose InputDevice has a gyroscope. */
-private fun findGyroController(context: Context): Pair<InputDevice, SensorManager>? {
+internal fun findGyroController(context: Context): Pair<InputDevice, SensorManager>? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
     val im = context.getSystemService(InputManager::class.java) ?: return null
     for (id in im.inputDeviceIds) {
