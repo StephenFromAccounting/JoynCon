@@ -1,300 +1,173 @@
 <p align="center">
-  <img src="assets/icon_512.png" width="140" alt="JoynCon icon"/>
+  <img src="assets/icon_512.png" width="128" alt="JoynCon icon"/>
 </p>
 
-<h1 align="center">JoynCon — Root Overhaul</h1>
+<h1 align="center">JoynCon</h1>
 
 <p align="center">
-  <b>Two Joy-Cons. One real controller. Every Android game.</b><br/>
-  Merge a left and a right Nintendo Switch Joy-Con into a single virtual gamepad, system-wide,<br/>
-  and make it show up as an Xbox, PlayStation, Nintendo, DirectInput or plain Android controller.
+  <b>Two Joy-Cons. One controller. Every Android game.</b><br/>
+  JoynCon joins a left and a right Nintendo Switch Joy-Con into one virtual gamepad, system-wide,<br/>
+  and makes it show up as a PlayStation, Xbox, Switch Pro, DirectInput or plain Android controller.
 </p>
 
 <p align="center">
-  <code>0.1.0-root7</code> · Android · Root (Magisk) or Shizuku · Kotlin + Jetpack Compose + native C++
+  <code>0.5.0-joycon</code> · Android · Root, Shizuku or Accessibility · Kotlin + Jetpack Compose + native C++ · Free, no ads
 </p>
 
 ---
 
-> **This is a fork**, maintained by **Josiah Ball** (GitHub: [StephenFromAccounting](https://github.com/StephenFromAccounting)) as a free hobby project.
-> JoynCon was created by **Easton Seidel** — original project:
-> [easton57/JoynCon](https://github.com/easton57/JoynCon).
->
-> **Branch `joycon-only` (newest, 0.3.0-joycon):** the Joy-Con edition. One app with both engines (root daemon on
-> rooted phones, Shizuku bridge on stock phones like the Galaxy S22 Ultra), an always-on service with a persistent
-> notification so the phone doesn't kill it, **gyro / motion passthrough**, an experimental **NFC tag reader** (root),
-> and the changelog inside the app. Build + install on Windows:
-> `irm https://raw.githubusercontent.com/StephenFromAccounting/JoynCon/joycon-only/tools/build_install_joycon.ps1 | iex`
->
-> The older `root-overhaul` branch adds a
-> root engine, a guided configurator, controller profiles, a new interface and themes. Every change is
-> listed in [CHANGELOG.md](CHANGELOG.md), with the full debugging story in [WORKLOG.md](WORKLOG.md).
-
-> **No root?** Use the **`no-root`** branch (0.2.0-noroot): Shizuku only, with a built-in Diagnostics report.
-> The `root-overhaul` branch keeps root mode for rooted phones.
+> [!WARNING]
+> **Version 0.5.0 has not been tested yet.** It was written up but has **not been compiled or run on a phone**.
+> The screenshots below are design previews drawn from the app's layout, **not captures from a real phone**.
+> The last version that was built and run is `0.4.1-joycon` on the [`joycon-only`](../../tree/joycon-only) branch.
 
 ---
 
-## Contents
+## The idea
 
-1. [What it does](#what-it-does)
-2. [Highlights](#highlights)
-3. [A tour of the app](#a-tour-of-the-app)
-4. [Controller profiles](#controller-profiles)
-5. [Button mapping](#button-mapping)
-6. [Themes](#themes)
-7. [Getting started](#getting-started)
-8. [How it works](#how-it-works)
-9. [Building from source](#building-from-source)
-10. [Known limits](#known-limits)
-11. [Project structure](#project-structure)
-12. [Credits and licence](#credits-and-licence)
+Pair two Joy-Cons to an Android phone and Android sees **two half-controllers**. Games, emulators and
+Steam Link want **one**. JoynCon grabs both halves at the kernel level and builds a single virtual controller
+with a real controller's identity, so every game just works with it.
 
----
+It started as [Easton Seidel's JoynCon](https://github.com/easton57/JoynCon). This edition adds a root engine,
+gyro and NFC, a controller test, and a simpler, greyscale interface. Easton plans to keep JoynCon free, and
+changes from here are offered back to his repo as pull requests.
 
-## What it does
+## Screens
 
-Pair a left and a right Joy-Con to an Android phone and Android sees **two half-controllers**. Games,
-emulators and Steam Link expect **one**. JoynCon fixes that:
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/home.png" width="230"/><br/><b>Home</b><br/>Status, Connect, profile, buttons</td>
+    <td align="center"><img src="docs/screenshots/engine.png" width="230"/><br/><b>Engine</b><br/>Root, Shizuku and Accessibility in one card</td>
+    <td align="center"><img src="docs/screenshots/test.png" width="230"/><br/><b>Test</b><br/>Every button, both sticks, gyro and NFC</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/menu.png" width="230"/><br/><b>Menu</b><br/>Six screens instead of eight</td>
+    <td align="center"><img src="docs/screenshots/diag.png" width="230"/><br/><b>Diagnostics</b><br/>Self-test, spoof profile, console</td>
+    <td align="center"><img src="docs/screenshots/about.png" width="230"/><br/><b>About & licences</b><br/>Everyone on the project</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/keepalive.png" width="230"/><br/><b>Setup</b><br/>One Keep alive button, Greyscale dark / light</td>
+    <td align="center"><img src="docs/screenshots/home-light.png" width="230"/><br/><b>Light mode</b><br/>Same app, white background</td>
+    <td></td>
+  </tr>
+</table>
 
-1. It **grabs both Joy-Cons** at the kernel level, so games stop seeing the two halves.
-2. It **merges** their buttons and sticks using your mapping.
-3. It creates **one virtual gamepad** (`/dev/uinput`) that pretends to be a real controller of your choice —
-   Xbox 360, Xbox One, DualShock 3/4, DualSense, Switch Pro, Wii U Pro, DirectInput or a generic Android pad.
+The previews are made from [`docs/mockups/app.html`](docs/mockups/app.html) and will be replaced with real
+phone screenshots once 0.5.0 has been built and tested.
 
-Android loads that controller's own button layout, so games show the right prompts and every button,
-both sticks and both triggers work — in the game you're playing, not just inside JoynCon.
+## What's in it
 
-## Highlights
-
-| | |
+| Part | What it does |
 |---|---|
-| 🔓 **Root engine** | Runs the merge as root through Magisk. No Shizuku or wireless debugging needed. |
-| 🛰️ **Shizuku engine** | The original no-root path, still there for phones without root. |
-| 🎮 **9 controller profiles** | Xbox 360, Xbox One, PS3, PS4, PS5, Switch Pro, Wii U Pro, DirectInput, Emulator — each checked against Android's own key-layout files. |
-| 🧭 **Guided setup** | Press each control when asked, with a picture of the Joy-Cons showing where it is. |
-| 🔒 **Controller lock while mapping** | While guided setup is open, the controller can't press Back or Home and throw you out of the app. |
-| 🔢 **Ordered button list** | 22 numbered rows in standard order (A, B, X, Y … LT, RT), each showing the Joy-Con button that presses it. Tap to change; duplicates swap automatically. |
-| 🕹️ **Fixed sticks** | Left stick is always the left stick, right stick always the right. They can't be mixed up. |
-| 🏠 **Guide button per profile** | Choose Home or Capture as the Xbox / PS / Home button, remembered for each profile. |
-| 🪪 **Spoof profile card** | See the exact device name, vendor:product IDs, version, bus and layout file games are shown. |
-| 🚦 **Status at a glance** | Top-right on every screen: ROOT/SHIZUKU, engine light, merge light. |
-| 🎨 **14 themes × light/dark** | Metro, Switch, OLED, Zelda, Steam, Xbox and PlayStation looks — contrast-checked. |
-| 🧾 **Verbose console** | Live root log, engine status and JoynCon logcat with copy and clear. |
-
-## A tour of the app
-
-The ☰ menu (top-left) has five screens. The top-right indicator is on every one of them:
-
-```
-ROOT  (engine ●)  (merge ●)          green = on, red = off
-Merge inactive  (merge ●)            when no engine is connected and nothing is merged
-```
-
-### 1. Mapping (home)
-- **Status:** Left Joy-Con, Right Joy-Con, and *Merge active — as Xbox 360 (XInput)* (or whichever profile).
-- **Engine button** (`ROOT` / `SHIZUKU`, tap to switch), **Connect / Disconnect**, and **\*** for the accessibility bridge.
-- **Controller profile** drop-down, with a short explanation of each profile.
-- **Guide button** picker: Home or Capture, saved per profile.
-- **Guided setup**, **Detect raw codes**, **Reset buttons**.
-- **Buttons:** the 22-row mapping list. It stays blank ("Merge not active") until the Joy-Cons are merged.
-
-### 2. Connection
-- **Spoof profile:** what the virtual controller is pretending to be, e.g.
-  ```
-  Name:    Nintendo Switch Pro Controller
-  IDs:     057e:2009  (vendor 0x057e, product 0x2009)
-  Version: 0x8111
-  Bus:     USB
-  Layout:  Vendor_057e_Product_2009.kl
-  ```
-- **Joy-Cons:** left (057e:2006) and right (057e:2007) connection lights.
-- **Game controllers:** every gamepad/joystick Android sees, with IDs and descriptors (keyboards and mice are hidden).
-- **Joy-Con kernel codes:** the raw codes the root engine reads from each Joy-Con.
-
-### 3. Setup
-- **Wireless ADB (via Shizuku) accessibility bridge:** the buttons-only fallback (with its consent screen),
-  then Shizuku status, permission, bridge, start/stop, capability check and setup steps.
-- **Root** (at the bottom): su status, *Request / re-check root*, *Open Magisk*, start / stop / log of the root merge.
-
-### 4. Themes
-- **Dark mode** and **Follow phone** switches at the top.
-- Every theme in a list with its two colours.
-
-### 5. Verbose console
-- Root log, engine status JSON and JoynCon logcat, refreshing every 2 seconds, with copy and clear.
+| **One Engine card** | Three ways in, one place: **1 · Root** (Magisk / KernelSU), **2 · Shizuku** (no root), **3 · Accessibility** (fallback, buttons only). *Auto* picks Root if the phone has it, otherwise Shizuku. |
+| **Accessibility button** | The old `*` on the home screen is now an accessibility icon. It opens the fallback engine. |
+| **Controller profiles** | PlayStation 4, PlayStation 5, Xbox One S, Xbox 360, Switch Pro, DirectInput and Emulator. |
+| **Joy-Con buttons only** | Face buttons, D-pad, L/R, ZL/ZR, −/+, Home, Capture, both stick clicks and both sticks. SL/SR (the rail buttons) are left out. |
+| **Gyro** | The chosen Joy-Con's motion sensor becomes the controller's gyro. Works in games with the PS5 profile, or any profile with the root gyro fix. |
+| **NFC / amiibo** | Reads an amiibo's name and ID on the right Joy-Con and saves a backup (root, experimental). |
+| **Controller test** | A picture of the Joy-Cons that marks every control as you press it, with live stick and gyro numbers and 3D Joy-Con models. |
+| **Keeps running** | A persistent notification and one **Keep alive** button (battery optimisation off and Doze whitelist), so the phone doesn't kill it. |
+| **Greyscale** | One theme: black, white and greys, in dark, light or following the phone. |
 
 ## Controller profiles
 
-Each profile makes the virtual gamepad report a real controller's identity, so Android uses that controller's
-key-layout file from AOSP (`frameworks/base/data/keyboards`). The codes JoynCon sends were checked line by line
-against those files and host-tested.
-
-| Profile | Shows up as | IDs | Layout file | Triggers | Guide |
-|---|---|---|---|---|---|
-| **Xbox 360 (XInput)** | Microsoft X-Box 360 pad | 045e:028e | Vendor_045e_Product_028e.kl | analog | Xbox button |
-| **Xbox One (XInput)** | Microsoft X-Box One S pad | 045e:02ea | Vendor_045e_Product_02ea.kl | analog | Xbox button |
-| **PlayStation 3** | Sony PLAYSTATION(R)3 Controller | 054c:0268 v8111 | Vendor_054c_Product_0268_Version_8111.kl | analog | PS button |
-| **PlayStation 4** | Sony Interactive Entertainment Wireless Controller | 054c:09cc v8111 | Vendor_054c_Product_09cc_Version_8111.kl | analog | PS button |
-| **PlayStation 5** | DualSense Wireless Controller | 054c:0ce6 | 0ce6.kl, or 0ce6_fallback.kl (picked automatically from the kernel config) | analog | PS button |
-| **Switch Pro** | Nintendo Switch Pro Controller | 057e:2009 | Vendor_057e_Product_2009.kl | digital | Guide |
-| **Wii U Pro** | Nintendo Wii Remote Pro Controller | 057e:0330 | Generic.kl (AOSP has no file for it) | digital | Home |
-| **DirectInput** | Logitech Dual Action | 046d:c216 | Vendor_046d_Product_c216.kl | digital | none (Select = Android Back) |
-| **Emulator** | JoynCon Virtual Gamepad | 0ee2:0001 | Generic.kl | analog | Guide / Home |
-
-Notes:
-- **Switch Pro:** Android's layout for this pad maps one button to the Android **Home** key, so slot 16
-  (Share / Misc) on this profile is the Android Home key. By default that's the Joy-Con Capture button.
-- **PlayStation / Nintendo** pads are read by position: the bottom face button is "A" to Android whatever is printed on it.
-  The mapping list shows both names, e.g. `1. A · Cross` or `1. A · B`.
-- Changing profile rebuilds the virtual gamepad live (about 150 ms in root mode).
-
-## Button mapping
-
-The **Buttons** list uses the standard order, renamed for the chosen controller:
-
-| # | Button | # | Button |
+| Profile | IDs | Android layout file | Gyro in games |
 |---|---|---|---|
-| 1 | A | 12 | D-pad Up |
-| 2 | B | 13 | D-pad Down |
-| 3 | X | 14 | D-pad Left |
-| 4 | Y | 15 | D-pad Right |
-| 5 | Back / View | 16 | Share / Misc *(only if the controller has one)* |
-| 6 | Guide (Xbox / PS / Home button) | 17 | Left stick, left/right *(fixed)* |
-| 7 | Start / Menu | 18 | Left stick, up/down *(fixed)* |
-| 8 | Left stick click (LS) | 19 | Right stick, left/right *(fixed)* |
-| 9 | Right stick click (RS) | 20 | Right stick, up/down *(fixed)* |
-| 10 | LB (left bumper) | 21 | LT (left trigger) |
-| 11 | RB (right bumper) | 22 | RT (right trigger) |
+| PlayStation 4 (DualShock 4) | 054c:09cc | Vendor_054c_Product_09cc_Version_8111.kl | Root gyro fix |
+| PlayStation 5 (DualSense) | 054c:0ce6 | Vendor_054c_Product_0ce6.kl | Yes, root or Shizuku |
+| Xbox One S (XInput) | 045e:02ea | Vendor_045e_Product_02ea.kl | Root gyro fix |
+| Xbox 360 (XInput) | 045e:028e | Vendor_045e_Product_028e.kl | Root gyro fix |
+| Nintendo Switch Pro Controller | 057e:2009 | Vendor_057e_Product_2009.kl | Root gyro fix |
+| DirectInput (Logitech Dual Action) | 046d:c216 | Vendor_046d_Product_c216.kl | Root gyro fix |
+| Emulator (Android generic) | 0ee2:0001 | Generic.kl | Root gyro fix |
 
-- Each row shows the Joy-Con button that presses it, e.g. `21. LT (left trigger) · ZL → Left · ZL (left trigger)`.
-- Pick a Joy-Con button that's already used and the two **swap**, so nothing goes dead.
-- **Guided setup** walks through all 18 buttons with a picture. While it's open, the controller is locked
-  (presses are recorded but not sent to Android). The lock lifts on Save / Cancel / leaving the app, or by itself after 2 minutes.
-- **Reset buttons** restores the default layout and keeps your profile and Guide choices.
+## The menu
 
-## Themes
-
-Every theme comes in **dark** (white text) and **light** (dark text). All 28 variants pass a WCAG contrast
-audit (buttons ≥ 4.7:1, text ≥ 11.9:1, icons ≥ 3.9:1).
-
-| Theme | Look | Corners |
-|---|---|---|
-| **Metro12** *(default)* | Windows 8 Metro blue / red, thin headings | square |
-| **Metro21** | Windows 11 Mica gradient, frosted cards | 4–12 dp |
-| **Switch Neon** | neon blue / neon red | rounded |
-| **Switch Splat** | neon green / neon pink | rounded |
-| **OLED Black** | true black / paper white | rounded |
-| **Hyrule (Zelda)** | Hylian green, Triforce gold, forest / parchment | rounded |
-| **Steam** | navy, Steam blue, Play green | 2–6 dp |
-| **Xbox One** | black tiles, Xbox green | square |
-| **Xbox 360** | green glow, amber / silver | pill buttons |
-| **PlayStation (PS1)** | grey console, logo red / yellow / teal / blue | 2–4 dp |
-| **PlayStation 2** | black, PS2 blue glow | square |
-| **PlayStation 3** | XMB black-and-blue wave / silver | rounded, pill buttons |
-| **PlayStation 4** | PlayStation blue gradient | 4 dp |
-| **PlayStation 5** | white / black two-tone, PS blue | big pill corners |
-
-Switching theme only recolours; nothing on screen (including guided-setup progress) is lost.
+| Screen | What's on it |
+|---|---|
+| **JoynCon** (home) | Status, Connect / Disconnect, accessibility button, controller profile, guided setup, the numbered button list |
+| **Test** | Tab 1: buttons and sticks. Tab 2: gyro and NFC. |
+| **Setup** | Engine (Root, Shizuku, Accessibility), Keep running, Appearance |
+| **Diagnostics** | Tab 1: self-test, spoof profile, game controllers, kernel codes. Tab 2: verbose console. |
+| **Changelog** | Every change, inside the app |
+| **About & licences** | Everyone on the project and every licence |
 
 ## Getting started
 
-### What you need
-- An Android phone with both Joy-Cons paired in Android's Bluetooth settings.
-- **Either** root with Magisk (recommended) **or** [Shizuku](https://github.com/RikkaApps/Shizuku).
+1. Pair both Joy-Cons in Android's Bluetooth settings.
+2. Open JoynCon > **Setup** > **Engine**.
+   - Rooted phone: tap **Request root** and allow JoynCon in Magisk.
+   - No root: start **Shizuku** (the card has the steps) and grant permission.
+3. Go back to the home screen, pick a **controller profile** and tap **Connect**.
+4. Open **Test** to check every button, both sticks and the gyro.
 
-### Root mode (recommended)
-1. Install the APK and open JoynCon. Magisk asks for root: tap **Grant**.
-   *If it was refused before:* Magisk → Superuser → JoynCon → ON, then Setup → Root → **Request / re-check root**.
-2. On **Mapping**, make sure the engine button says **ROOT**, then tap **Connect**.
-3. The top-right lights turn green and the status shows *Merge active — as …*.
-4. Choose a **Controller profile** (Xbox 360 is best for Steam Link and most games).
-5. Optional: **Guided setup** to set every button, or tap rows in the Buttons list.
-6. Start your game.
+## Building
 
-### Shizuku mode
-1. Install Shizuku and start it (root, or Developer options → Wireless debugging → pair).
-2. In JoynCon: Setup → **Grant Shizuku permission**.
-3. On Mapping, switch the engine button to **SHIZUKU** and tap **Connect**.
-   Your phone's SELinux policy must let the `shell` user read `/dev/input` and write `/dev/uinput`;
-   Setup → **Capability check** tells you. If it can't, use the accessibility bridge (buttons only).
+Windows, one line in PowerShell (downloads this branch, builds and installs on every phone plugged in over USB):
+
+```powershell
+irm https://raw.githubusercontent.com/StephenFromAccounting/JoynCon/main/tools/build_install_joycon.ps1 | iex
+```
+
+Or by hand with Android Studio / the Android SDK and NDK:
+
+```bash
+git clone https://github.com/StephenFromAccounting/JoynCon.git
+cd JoynCon
+./gradlew assembleDebug
+# app/build/outputs/apk/debug/app-debug.apk
+```
+
+Package name: `com.joyncon.ts_jconly`, so it installs next to the original JoynCon instead of replacing it.
 
 ## How it works
 
-Android only delivers controller input to the app that has focus, so a normal background service can't
-merge Joy-Cons for a game. JoynCon goes underneath Android's input system instead:
+1. JoynCon opens both Joy-Cons' input nodes (`/dev/input/eventX`) and **grabs** them, so games stop seeing two halves.
+2. It creates one **virtual controller** with `/dev/uinput`, using a real controller's name and IDs, so Android loads that controller's button layout.
+3. Every button and stick from either Joy-Con is translated and sent out on the virtual controller.
+4. Getting into those files needs one of the engines: **Root** runs the engine as its own root process; **Shizuku** runs it in a bridge with the shell user's `input` and `uhid` groups; **Accessibility** can only pass buttons through, as a last resort.
 
-```
- Joy-Con (L) ─ /dev/input/eventX ─┐                                         ┌─ Android loads the
-                                  ├─ grab (EVIOCGRAB) ─ merge + map ─ /dev/uinput ─┤  profile's .kl layout
- Joy-Con (R) ─ /dev/input/eventY ─┘     joyncon_native.cpp                  └─ the game sees ONE controller
-```
+More detail is in [CHANGELOG.md](CHANGELOG.md) and the full build and debugging story in [WORKLOG.md](WORKLOG.md).
 
-1. **Read raw:** open each Joy-Con's `/dev/input/event*` node directly (not gated by window focus).
-2. **Grab:** `EVIOCGRAB` makes JoynCon the only reader, so games stop seeing the separate halves.
-3. **Merge:** buttons go through your mapping; sticks are fixed; ZL/ZR become a trigger button plus a full
-   trigger axis (button only on digital-trigger profiles).
-4. **Present:** write everything to a `/dev/uinput` device with the chosen profile's name, IDs and codes.
+## Branches
 
-**Engines:**
-- **Root:** `su` starts `app_process` with `RootMain`, which runs the same native engine as uid 0. The app talks to it
-  through files in `/data/local/tmp` (mapping, status, PID, log, capture lock) over one long-lived su shell, so Magisk asks once.
-- **Shizuku:** the original `UInputBridgeService` runs as the `shell` user through Shizuku.
-- **Accessibility bridge:** buttons-only fallback that injects key events.
+| Branch | What it is |
+|---|---|
+| **`main`** | This version (0.5.0, untested): everything in one app |
+| `joycon-only` | 0.4.1, last tested build: root + Shizuku, Joy-Cons only |
+| `no-root` | 0.2.0: Shizuku only |
+| `root-overhaul` | 0.1.0-root7: first root version, all the old themes |
 
-## Building from source
+---
 
-**Windows (PowerShell), the way this fork is built:**
-```powershell
-winget install Microsoft.OpenJDK.21 Git.Git
-# Android command-line tools in C:\Android, then:
-#   sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;30.0.16138531" "cmake;3.22.1"
-git clone -b root-overhaul https://github.com/StephenFromAccounting/JoynCon.git
-cd JoynCon
-$env:JAVA_HOME = (Get-ChildItem "C:\Program Files\Microsoft\jdk-21*" -Directory)[0].FullName
-$env:ANDROID_HOME = "C:\Android"
-.\gradlew.bat assembleDebug
-adb install -r app\build\outputs\apk\debug\app-debug.apk
-```
+## People
 
-**Linux / macOS:** `./gradlew assembleDebug` with `ANDROID_HOME` set, NDK `30.0.16138531` and CMake 3.22.1.
+| Who | Part in the project |
+|---|---|
+| **Easton Seidel** ([@easton57](https://github.com/easton57)) | Created JoynCon: the original app, the merge engine, the Shizuku bridge and the idea itself. Owner of the upstream repo [easton57/JoynCon](https://github.com/easton57/JoynCon). |
+| **Josiah Ball** ([@StephenFromAccounting](https://github.com/StephenFromAccounting)) | Joy-Con edition: root engine, one Engine card, controller test, gyro, NFC / amiibo, controller profiles, Greyscale interface, testing on the Galaxy A51 and S22 Ultra. |
+| **Claude** (Anthropic) | AI coding assistant Josiah used to write, document and draw this edition. |
 
-Build the **debug** variant. The upstream release build at commit `6f0ef22` has a ProGuard rule with the wrong package
-name, which strips the Shizuku service constructor (see [CHANGELOG.md](CHANGELOG.md)). This fork's rules are fixed.
+## Licences
 
-## Known limits
+JoynCon is licensed under the **[Apache License 2.0](LICENSE)**.
+Copyright Easton Seidel and JoynCon contributors. Changes in this fork are offered under the same licence.
 
-- The root merge doesn't start by itself after a reboot: open JoynCon and tap **Connect**.
-- This phone's Joy-Con driver (hid-nintendo) doesn't report the SL/SR rail buttons.
-- The controller lock during guided setup works in root mode only.
-- DirectInput has no Guide button, and its Select acts as Android Back (that's how Android treats that pad).
-- Wii U Pro has no AOSP layout file, so Android uses the generic layout.
-- Tested on a Samsung Galaxy A51 (crDroid, Magisk). Other phones and ROMs may differ.
+It uses or builds on:
 
-## Project structure
+| Project | By | Licence |
+|---|---|---|
+| [Shizuku API](https://github.com/RikkaApps/Shizuku-API) | RikkaApps (Copyright (c) 2021 RikkaW) | MIT |
+| AndroidX, Jetpack Compose, Material 3, Material Icons | Google / Android Open Source Project | Apache 2.0 |
+| Kotlin, kotlinx.coroutines, kotlinx.serialization | JetBrains | Apache 2.0 |
+| Android key layout files (`frameworks/base/data/keyboards`) | Android Open Source Project | Apache 2.0 |
+| [AmiiboAPI](https://github.com/N3evin/AmiiboAPI) amiibo database | N3evin (Copyright (c) 2017 Nevin Vu) | MIT |
 
-```
-app/src/main/
-  cpp/joyncon_native.cpp     evdev grab, merge, profiles, uinput gamepad, capture lock, status JSON
-  kotlin/com/eastonseidel/joyncon/
-    MainActivity.kt          menu, top bar + engine indicator, screens
-    root/                    RootMain (root engine), RootLauncher, RootShell (one su shell), RootState
-    shizuku/                 Shizuku bridge service + client
-    accessibility/           buttons-only fallback
-    model/                   ControllerProfile, OutputSlots, RemapConfig, code names
-    data/                    AppPrefs (theme/mode/engine), MappingJson, RemapRepository
-    ui/                      Mapping, Connection, Setup, Themes, Console, guided setup, theme/
-CHANGELOG.md                 every version, fix and feature
-WORKLOG.md                   the full debugging and build log
-```
+The full list of notices is in [NOTICE](NOTICE).
 
-## Credits and licence
+## Not affiliated
 
-- **JoynCon** © **Easton Seidel** — original app, native merge engine and Shizuku design:
-  [github.com/easton57/JoynCon](https://github.com/easton57/JoynCon).
-- **Fork maintainer:** **Josiah Ball** (GitHub: [StephenFromAccounting](https://github.com/StephenFromAccounting)). Root mode, no-root Shizuku edition, guided setup, profiles, interface, themes and docs. A free hobby project, no money involved. Built with Claude (Anthropic).
-- Uses [Shizuku](https://github.com/RikkaApps/Shizuku); controller layouts are from AOSP.
-
-The upstream repository has **no licence file**, so all rights stay with the original author. This fork is shared
-on GitHub for development and to offer the changes back upstream; please don't redistribute builds without the
-original author's permission.
+Nintendo, Joy-Con, Nintendo Switch and amiibo are trademarks of Nintendo. PlayStation, DualShock and DualSense
+are trademarks of Sony Interactive Entertainment. Xbox is a trademark of Microsoft. Logitech is a trademark of
+Logitech. JoynCon is not made, sponsored or endorsed by any of them. No Nintendo keys or firmware are used or included.

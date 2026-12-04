@@ -1,0 +1,35 @@
+JoynCon
+Copyright Easton Seidel and JoynCon contributors.
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Original app: Easton Seidel (https://github.com/easton57/JoynCon)
+Joy-Con edition (this fork): Josiah Ball (GitHub: StephenFromAccounting)
+Written with help from Claude, an AI assistant made by Anthropic.
+
+Files changed in this fork are listed, with dates, in CHANGELOG.md and WORKLOG.md.
+
+------------------------------------------------------------------------
+Third-party software
+------------------------------------------------------------------------
+
+Shizuku API (dev.rikka.shizuku:api, dev.rikka.shizuku:provider)
+  Copyright (c) 2021 RikkaW. MIT License.
+  https://github.com/RikkaApps/Shizuku-API
+
+AndroidX, Jetpack Compose, Material 3, Material Icons
+  Copyright The Android Open Source Project. Apache License 2.0.
+
+Kotlin standard library, kotlinx.coroutines, kotlinx.serialization
+  Copyright JetBrains s.r.o. and contributors. Apache License 2.0.
+
+Android key layout files (frameworks/base/data/keyboards), used for controller IDs and layouts
+  Copyright The Android Open Source Project. Apache License 2.0.
+
+AmiiboAPI database (downloaded at run time, not included in the app)
+  Copyright (c) 2017 Nevin Vu (N3evin). MIT License.
+  https://github.com/N3evin/AmiiboAPI
+
+Nintendo, Joy-Con, Nintendo Switch and amiibo are trademarks of Nintendo. PlayStation, DualShock and
+DualSense are trademarks of Sony Interactive Entertainment. Xbox is a trademark of Microsoft. JoynCon is
+not affiliated with or endorsed by any of them.

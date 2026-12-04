@@ -41,7 +41,7 @@ enum class ControllerProfile(
         guideName = "Xbox button",
     ),
     XBOX_ONE(
-        "XBOXONE", "Xbox One (XInput)",
+        "XBOXONE", "Xbox One S (XInput)",
         "Same buttons as the 360; use it if a game wants an Xbox One pad.",
         SpoofIdentity("Microsoft X-Box One S pad", 0x045e, 0x02ea, 0x0301, "USB", "Vendor_045e_Product_02ea.kl"),
         guideName = "Xbox button",
@@ -60,13 +60,6 @@ enum class ControllerProfile(
         guideName = "PS button",
         names = psNames("Create", "Options"),
     ),
-    DS3(
-        "DS3", "PlayStation 3 (DualShock 3)",
-        "Same layout Android uses for a PS4 pad, with the PS3 controller's name and IDs.",
-        SpoofIdentity("Sony PLAYSTATION(R)3 Controller", 0x054c, 0x0268, 0x8111, "USB", "Vendor_054c_Product_0268_Version_8111.kl"),
-        guideName = "PS button",
-        names = psNames("Select", "Start"),
-    ),
     SWITCH_PRO(
         "SWITCHPRO", "Nintendo Switch Pro Controller",
         "Digital ZL/ZR like the real pad. Android's layout for it makes the Share / Misc slot the Android Home key.",
@@ -74,13 +67,6 @@ enum class ControllerProfile(
         guideName = "Guide",
         hasMisc = true,
         names = nintendoNames() + mapOf(16 to "Android Home key"),
-    ),
-    WIIU(
-        "WIIU", "Wii U Pro Controller",
-        "Digital ZL/ZR like the real pad. Android has no layout file for it, so it uses the generic gamepad layout.",
-        SpoofIdentity("Nintendo Wii Remote Pro Controller", 0x057e, 0x0330, 0x8600, "Bluetooth", "Generic.kl (no AOSP file for 057e:0330)"),
-        guideName = "Home",
-        names = nintendoNames(),
     ),
     DINPUT(
         "DINPUT", "DirectInput (generic HID)",
@@ -102,7 +88,12 @@ enum class ControllerProfile(
     );
 
     companion object {
-        fun from(id: String): ControllerProfile = values().firstOrNull { it.id == id } ?: EMULATOR
+        fun from(id: String): ControllerProfile = values().firstOrNull { it.id == id } ?: when (id) {
+            // Removed profiles: saved choices move to the closest one that's left.
+            "DS3" -> PS4
+            "WIIU" -> SWITCH_PRO
+            else -> EMULATOR
+        }
     }
 }
 

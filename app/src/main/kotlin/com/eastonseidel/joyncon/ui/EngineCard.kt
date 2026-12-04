@@ -9,6 +9,12 @@ import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Accessibility
+import androidx.compose.material.icons.filled.Adb
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -25,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.eastonseidel.joyncon.data.AppPrefs
 import com.eastonseidel.joyncon.data.EngineMode
@@ -36,7 +43,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Engine choice (root / Shizuku) and everything that keeps Android from killing JoynCon. */
+/**
+ * Engine: ONE card for all three ways in.
+ *  1. Root (Magisk / KernelSU)  2. Shizuku (no root)  3. Accessibility (fallback, buttons only)
+ * Auto picks Root if the phone has it, otherwise Shizuku. Accessibility is only the last resort.
+ */
 @Composable
 fun EngineCard() {
     val scope = rememberCoroutineScope()
@@ -46,11 +57,7 @@ fun EngineCard() {
     val rootRunning by RootState.running.collectAsState()
 
     SectionCard("Engine") {
-        Text(
-            "Root runs the merge as its own root process (no Shizuku, no bridge). Without root, Shizuku's bridge is " +
-                "the only way in, so it's used then.",
-            style = MaterialTheme.typography.bodySmall,
-        )
+        Text("In use now: ${kind?.label ?: "deciding…"}", style = MaterialTheme.typography.titleSmall)
         EngineMode.values().forEach { m ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = mode == m, onClick = {
@@ -60,11 +67,12 @@ fun EngineCard() {
                 Text(m.label)
             }
         }
+
+        EngineHeader("1 · Root", Icons.Filled.Security)
         StatusLight("Root (su) available", rootGranted, detail = if (rootGranted == null) "not checked yet" else null)
-        StatusLight("Root daemon running", rootRunning)
-        Text("In use now: ${kind?.label ?: "deciding…"}", style = MaterialTheme.typography.labelLarge)
+        StatusLight("Root engine running", rootRunning)
         var rootMsg by remember { mutableStateOf<String?>(null) }
-        AppButton(onClick = {
+        AppOutlinedButton(onClick = {
             rootMsg = "Asking for root… (allow JoynCon in the Magisk prompt)"
             scope.launch {
                 val k = Engine.resolve()
@@ -75,9 +83,25 @@ fun EngineCard() {
             }
         }) { Text("Request root") }
         rootMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+
+        HorizontalDivider()
+        EngineHeader("2 · Shizuku (no root)", Icons.Filled.Adb)
+        ShizukuEngineRows()
+
+        HorizontalDivider()
+        EngineHeader("3 · Accessibility (fallback)", Icons.Filled.Accessibility)
+        AccessibilityEngineRows()
     }
 
     KeepAliveCard()
+}
+
+@Composable
+private fun EngineHeader(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(icon, contentDescription = null)
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    }
 }
 
 @Composable
@@ -86,7 +110,6 @@ private fun KeepAliveCard() {
     val scope = rememberCoroutineScope()
     val keepAlive by AppPrefs.keepAlive.collectAsState()
     val serviceRunning by MergeForegroundService.running.collectAsState()
-    val kind by Engine.kind.collectAsState()
     var batteryFree by remember { mutableStateOf(isIgnoringBattery(context)) }
     var output by remember { mutableStateOf<String?>(null) }
 
@@ -109,16 +132,15 @@ private fun KeepAliveCard() {
         }
         StatusLight("Service + notification running", serviceRunning)
         StatusLight("Battery optimisation off", batteryFree)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AppButton(onClick = { requestIgnoreBattery(context) }, enabled = !batteryFree) { Text("Turn off battery optimisation") }
-        }
-        AppOutlinedButton(onClick = {
+        // One button: battery optimisation off, then the Doze whitelist through root / Shizuku if one is connected.
+        AppButton(onClick = {
+            if (!batteryFree) requestIgnoreBattery(context)
             output = "Working…"
             scope.launch {
                 output = withContext(Dispatchers.IO) { Engine.keepAlive() }
-                    ?: "No engine is connected yet. Tap Connect first (root or Shizuku is needed for this)."
+                    ?: "Battery setting opened. Doze whitelist needs an engine: tap Connect first, then press this again."
             }
-        }) { Text("Whitelist from Doze with ${kind?.label ?: "the engine"}") }
+        }) { Text("Keep alive") }
         output?.let { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
         Text(
             "Samsung: Settings > Battery > Background usage limits > Never sleeping apps > add JoynCon. " +

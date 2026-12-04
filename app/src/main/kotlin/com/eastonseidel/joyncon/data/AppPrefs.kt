@@ -5,21 +5,9 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
+/** Only one theme is left: Greyscale (black, white and greys), in dark or light. Older saved themes fall back to it. */
 enum class AppTheme(val label: String) {
-    METRO12("Metro12 (Windows 8, square)"),
-    METRO21("Metro21 (Windows 11, Mica)"),
-    SWITCH_NEON("Switch Neon (blue / red)"),
-    SWITCH_SPLAT("Switch Splat (green / pink)"),
-    OLED("OLED Black"),
-    HYRULE("Hyrule (Zelda)"),
-    STEAM("Steam"),
-    XBOX_ONE("Xbox One"),
-    XBOX_360("Xbox 360"),
-    PS1("PlayStation (PS1)"),
-    PS2("PlayStation 2"),
-    PS3("PlayStation 3"),
-    PS4("PlayStation 4"),
-    PS5("PlayStation 5"),
+    GREYSCALE("Greyscale"),
 }
 
 /** Which engine runs the merge. */
@@ -48,7 +36,7 @@ object AppPrefs {
 
     private var prefs: SharedPreferences? = null
 
-    private val _theme = MutableStateFlow(AppTheme.METRO12)
+    private val _theme = MutableStateFlow(AppTheme.GREYSCALE)
     val theme: StateFlow<AppTheme> = _theme
 
     private val _mode = MutableStateFlow(ThemeMode.DARK)
@@ -69,7 +57,7 @@ object AppPrefs {
     fun init(context: Context) {
         val p = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         prefs = p
-        _theme.value = AppTheme.values().firstOrNull { it.name == p.getString(KEY_THEME, null) } ?: AppTheme.METRO12
+        _theme.value = AppTheme.values().firstOrNull { it.name == p.getString(KEY_THEME, null) } ?: AppTheme.GREYSCALE
         _mode.value = ThemeMode.values().firstOrNull { it.name == p.getString(KEY_MODE, null) } ?: ThemeMode.DARK
         _engineMode.value = EngineMode.values().firstOrNull { it.name == p.getString(KEY_ENGINE, null) } ?: EngineMode.AUTO
         _keepAlive.value = p.getBoolean(KEY_KEEP_ALIVE, true)

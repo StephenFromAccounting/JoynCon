@@ -59,7 +59,7 @@ fun ConnectionScreen() {
     }
 }
 
-/** Setup: engine (root / Shizuku), keep-alive, Shizuku, diagnostics, and the buttons-only accessibility fallback. */
+/** Setup: one Engine card (Root, Shizuku, Accessibility), keep-alive, and appearance. */
 @Composable
 fun SetupScreen() {
     Column(
@@ -67,10 +67,20 @@ fun SetupScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         EngineCard()
-        ShizukuSetup()
+        AppearanceCard()
+    }
+}
+
+/** Diagnostics tab: self-test, what the controller pretends to be, and every controller Android sees. */
+@Composable
+fun DiagnosticsChecks() {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         DiagnosticsCard()
-        Text("Fallback: accessibility bridge (buttons only, only if the merge can't run)", style = MaterialTheme.typography.titleLarge)
-        BridgeSection()
+        SpoofCard()
+        IdentifierTab()
     }
 }
 
@@ -205,45 +215,43 @@ private fun formatKernel(status: String): String = runCatching {
 
 // ---------------------------------------------------------------- Wireless ADB (via Shizuku) accessibility bridge
 
+/** Shizuku part of the Engine card (no root needed). */
 @Composable
-private fun ShizukuSetup() {
+fun ShizukuEngineRows() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val shizukuState by ShizukuHelper.state.collectAsState()
     val bridgeStatus by Engine.status.collectAsState()
     var output by remember { mutableStateOf<String?>(null) }
+    var showHowTo by remember { mutableStateOf(false) }
     val running = shizukuState != ShizukuState.NOT_INSTALLED && shizukuState != ShizukuState.NOT_RUNNING
 
-    SectionCard("Shizuku (merge engine)") {
-        StatusLight("Shizuku installed", shizukuState != ShizukuState.NOT_INSTALLED, iconOn = Icons.Filled.Adb)
-        StatusLight("Shizuku running", running, detail = shizukuStateLabel(shizukuState), iconOn = Icons.Filled.Adb)
-        StatusLight("Permission granted", shizukuState == ShizukuState.READY)
-        StatusLight(
-            "Bridge connected", bridgeStatus.bound,
-            detail = if (!bridgeStatus.bound && shizukuState == ShizukuState.READY) "starts when you tap Connect" else null,
-        )
-        StatusLight("Merge active", bridgeStatus.uinputActive, iconOn = Icons.Filled.SportsEsports, iconOff = Icons.Filled.SportsEsports)
-        when (shizukuState) {
-            ShizukuState.NOT_INSTALLED ->
-                AppButton(onClick = { ShizukuHelper.openPlayStore(context) }) { Text("Get Shizuku on Google Play") }
-            ShizukuState.NOT_RUNNING ->
-                AppButton(onClick = { ShizukuHelper.openShizukuApp(context) }) { Text("Open Shizuku") }
-            ShizukuState.RUNNING_NO_PERMISSION, ShizukuState.RUNNING_DENIED ->
-                AppButton(onClick = { ShizukuHelper.requestPermission() }) { Text("Grant Shizuku permission") }
-            ShizukuState.READY -> Unit
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AppButton(onClick = {
-                output = "Connecting…"
-                scope.launch { output = EngineControl.start(context) }
-            }) { Text("Connect") }
-            AppOutlinedButton(onClick = { output = EngineControl.stop(context) }) { Text("Disconnect") }
-        }
-        output?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        bridgeStatus.lastError?.let { Text("Last error: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    StatusLight("Shizuku installed", shizukuState != ShizukuState.NOT_INSTALLED, iconOn = Icons.Filled.Adb)
+    StatusLight("Shizuku running", running, detail = shizukuStateLabel(shizukuState), iconOn = Icons.Filled.Adb)
+    StatusLight("Permission granted", shizukuState == ShizukuState.READY)
+    StatusLight(
+        "Bridge connected", bridgeStatus.bound,
+        detail = if (!bridgeStatus.bound && shizukuState == ShizukuState.READY) "starts when you tap Connect" else null,
+    )
+    when (shizukuState) {
+        ShizukuState.NOT_INSTALLED ->
+            AppButton(onClick = { ShizukuHelper.openPlayStore(context) }) { Text("Get Shizuku on Google Play") }
+        ShizukuState.NOT_RUNNING ->
+            AppButton(onClick = { ShizukuHelper.openShizukuApp(context) }) { Text("Open Shizuku") }
+        ShizukuState.RUNNING_NO_PERMISSION, ShizukuState.RUNNING_DENIED ->
+            AppButton(onClick = { ShizukuHelper.requestPermission() }) { Text("Grant Shizuku permission") }
+        ShizukuState.READY -> Unit
     }
-
-    SectionCard("How to start Shizuku (no root)") {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AppOutlinedButton(onClick = {
+            output = "Connecting…"
+            scope.launch { output = EngineControl.start(context) }
+        }) { Text("Connect") }
+        AppOutlinedButton(onClick = { showHowTo = !showHowTo }) { Text(if (showHowTo) "Hide steps" else "How to start Shizuku") }
+    }
+    output?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    bridgeStatus.lastError?.let { Text("Last error: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    if (showHowTo) {
         Text(
             "1. Install Shizuku from Google Play.\n" +
                 "2. Settings > About phone > Software information > tap Build number 7 times (Developer options).\n" +

@@ -24,10 +24,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Gamepad
-import androidx.compose.material.icons.filled.Nfc
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
@@ -55,7 +53,10 @@ import com.eastonseidel.joyncon.engine.Engine
 import com.eastonseidel.joyncon.service.ConnectionState
 import com.eastonseidel.joyncon.shizuku.ShizukuHelper
 import com.eastonseidel.joyncon.ui.AppVisibility
-import com.eastonseidel.joyncon.ui.ConnectionScreen
+import com.eastonseidel.joyncon.ui.AboutScreen
+import com.eastonseidel.joyncon.ui.DiagnosticsChecks
+import com.eastonseidel.joyncon.ui.TabPage
+import com.eastonseidel.joyncon.ui.Tabbed
 import com.eastonseidel.joyncon.ui.ChangelogScreen
 import com.eastonseidel.joyncon.ui.ControllerTestBus
 import com.eastonseidel.joyncon.ui.ControllerTestScreen
@@ -66,7 +67,6 @@ import com.eastonseidel.joyncon.service.MergeForegroundService
 import com.eastonseidel.joyncon.ui.EngineIndicator
 import com.eastonseidel.joyncon.ui.MappingsScreen
 import com.eastonseidel.joyncon.ui.SetupScreen
-import com.eastonseidel.joyncon.ui.ThemesScreen
 import com.eastonseidel.joyncon.ui.theme.JoynConTheme
 import com.eastonseidel.joyncon.ui.theme.LocalThemeStyle
 import kotlinx.coroutines.launch
@@ -123,30 +123,28 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Menu entries, in drawer order. Mappings is the home screen. */
+/** Menu entries, in drawer order. Home is the start screen. Old screens are merged into these. */
 private enum class Screen(val title: String) {
-    MAPPINGS("Mapping"),
-    CONNECTION("Connection"),
-    SETUP("Setup"),
-    EXTRAS("Gyro & NFC"),
-    TEST("Controller test"),
-    THEMES("Themes"),
+    HOME("JoynCon"),            // status, Connect, profile, buttons (was Mapping)
+    TEST("Test"),               // Controller test + Gyro & NFC
+    SETUP("Setup"),             // Engine (Root / Shizuku / Accessibility), keep alive, appearance
+    DIAGNOSTICS("Diagnostics"), // self-test, spoof profile, controllers + verbose console
     CHANGELOG("Changelog"),
-    CONSOLE("Verbose console"),
+    ABOUT("About & licences"),
 }
 
 @Composable
 private fun AppShell() {
     // rememberSaveable keeps the current screen across rotation; theme changes never recreate the
     // activity (they only recolour), so nothing on screen is lost when switching themes.
-    var screen by rememberSaveable { mutableStateOf(Screen.MAPPINGS) }
+    var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var immersive by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
 
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
-    BackHandler(enabled = !drawerState.isOpen && !immersive && screen != Screen.MAPPINGS) { screen = Screen.MAPPINGS }
+    BackHandler(enabled = !drawerState.isOpen && !immersive && screen != Screen.HOME) { screen = Screen.HOME }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -155,7 +153,7 @@ private fun AppShell() {
             ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface, drawerShape = MaterialTheme.shapes.extraLarge) {
               Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "JoynCon · Joy-Con edition",
+                    "JoynCon",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 28.dp, top = 24.dp, bottom = 16.dp),
@@ -166,14 +164,12 @@ private fun AppShell() {
                         icon = {
                             Icon(
                                 when (s) {
-                                    Screen.MAPPINGS -> Icons.Filled.SportsEsports
-                                    Screen.CONNECTION -> Icons.Filled.Link
-                                    Screen.SETUP -> Icons.Filled.Settings
-                                    Screen.EXTRAS -> Icons.Filled.Nfc
+                                    Screen.HOME -> Icons.Filled.SportsEsports
                                     Screen.TEST -> Icons.Filled.Gamepad
-                                    Screen.THEMES -> Icons.Filled.Palette
+                                    Screen.SETUP -> Icons.Filled.Settings
+                                    Screen.DIAGNOSTICS -> Icons.Filled.Code
                                     Screen.CHANGELOG -> Icons.Filled.History
-                                    Screen.CONSOLE -> Icons.Filled.Code
+                                    Screen.ABOUT -> Icons.Filled.Info
                                 },
                                 contentDescription = null,
                             )
@@ -211,14 +207,12 @@ private fun AppShell() {
                 }
                 Box(Modifier.fillMaxSize()) {
                     when (screen) {
-                        Screen.MAPPINGS -> MappingsScreen(onImmersiveChange = { immersive = it })
-                        Screen.CONNECTION -> ConnectionScreen()
+                        Screen.HOME -> MappingsScreen(onImmersiveChange = { immersive = it })
+                        Screen.TEST -> Tabbed(TabPage("Buttons & sticks") { ControllerTestScreen() }, TabPage("Gyro & NFC") { ExtrasScreen() })
                         Screen.SETUP -> SetupScreen()
-                        Screen.EXTRAS -> ExtrasScreen()
-                        Screen.TEST -> ControllerTestScreen()
-                        Screen.THEMES -> ThemesScreen()
+                        Screen.DIAGNOSTICS -> Tabbed(TabPage("Checks") { DiagnosticsChecks() }, TabPage("Console") { ConsoleScreen() })
                         Screen.CHANGELOG -> ChangelogScreen()
-                        Screen.CONSOLE -> ConsoleScreen()
+                        Screen.ABOUT -> AboutScreen()
                     }
                 }
             }

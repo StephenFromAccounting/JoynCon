@@ -23,8 +23,8 @@ android {
         applicationId = "com.joyncon.ts_jconly" // Joy-Con edition: installs next to any older JoynCon
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
-        versionName = "0.4.1-joycon"
+        versionCode = 10
+        versionName = "0.5.0-joycon"
 
         externalNativeBuild {
             cmake {

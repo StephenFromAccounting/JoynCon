@@ -55,8 +55,11 @@ object DefaultMapping {
     private const val ABS_RX = 0x03
     private const val ABS_RY = 0x04
 
+    /** SL / SR on both rails (BTN_TRIGGER_HAPPY1..4). Never mapped and never offered in the button lists. */
+    val RAIL_CODES: Set<Int> = setOf(BTN_TRIGGER_HAPPY1, BTN_TRIGGER_HAPPY2, BTN_TRIGGER_HAPPY3, BTN_TRIGGER_HAPPY4)
+
     val entries: List<MappingEntry> = buildList {
-        // Left Joy-Con: D-pad, L/ZL, -, stick click, SL/SR, left analog stick.
+        // Left Joy-Con: D-pad, L/ZL, -, stick click, Capture, left analog stick. SL/SR (rail buttons) are not used.
         add(key(JoyConRole.LEFT, BTN_DPAD_UP, LogicalOutput.DPAD_UP))
         add(key(JoyConRole.LEFT, BTN_DPAD_DOWN, LogicalOutput.DPAD_DOWN))
         add(key(JoyConRole.LEFT, BTN_DPAD_LEFT, LogicalOutput.DPAD_LEFT))
@@ -66,12 +69,10 @@ object DefaultMapping {
         add(key(JoyConRole.LEFT, BTN_SELECT, LogicalOutput.BUTTON_MINUS))
         add(key(JoyConRole.LEFT, BTN_THUMBL, LogicalOutput.STICK_L_CLICK))
         add(key(JoyConRole.LEFT, BTN_Z, LogicalOutput.BUTTON_CAPTURE))
-        add(key(JoyConRole.LEFT, BTN_TRIGGER_HAPPY1, LogicalOutput.RAIL_SL_LEFT))
-        add(key(JoyConRole.LEFT, BTN_TRIGGER_HAPPY2, LogicalOutput.RAIL_SR_LEFT))
         add(abs(JoyConRole.LEFT, ABS_X, LogicalOutput.LEFT_STICK_X))
         add(abs(JoyConRole.LEFT, ABS_Y, LogicalOutput.LEFT_STICK_Y))
 
-        // Right Joy-Con: face buttons, R/ZR, +, Home, stick click, SL/SR, right analog stick.
+        // Right Joy-Con: face buttons, R/ZR, +, Home, stick click, right analog stick. SL/SR are not used.
         add(key(JoyConRole.RIGHT, BTN_SOUTH, LogicalOutput.BUTTON_B))
         add(key(JoyConRole.RIGHT, BTN_EAST, LogicalOutput.BUTTON_A))
         add(key(JoyConRole.RIGHT, BTN_NORTH, LogicalOutput.BUTTON_X))
@@ -81,8 +82,6 @@ object DefaultMapping {
         add(key(JoyConRole.RIGHT, BTN_START, LogicalOutput.BUTTON_PLUS))
         add(key(JoyConRole.RIGHT, BTN_MODE, LogicalOutput.BUTTON_HOME))
         add(key(JoyConRole.RIGHT, BTN_THUMBR, LogicalOutput.STICK_R_CLICK))
-        add(key(JoyConRole.RIGHT, BTN_TRIGGER_HAPPY3, LogicalOutput.RAIL_SL_RIGHT))
-        add(key(JoyConRole.RIGHT, BTN_TRIGGER_HAPPY4, LogicalOutput.RAIL_SR_RIGHT))
         add(abs(JoyConRole.RIGHT, ABS_RX, LogicalOutput.RIGHT_STICK_X))
         add(abs(JoyConRole.RIGHT, ABS_RY, LogicalOutput.RIGHT_STICK_Y))
     }

@@ -1,14 +1,14 @@
-# JoynCon Joy-Con edition (branch joycon-only): download fresh, clean build, install on every connected phone
+# JoynCon Joy-Con edition (branch main): download fresh, clean build, install on every connected phone
 # (Galaxy S22 Ultra over Shizuku, rooted A51, or both).
-# Build only, no install:  $env:JC_NOINSTALL=1; irm https://raw.githubusercontent.com/StephenFromAccounting/JoynCon/joycon-only/tools/build_install_joycon.ps1 | iex
-# Build + install, run with:  irm https://raw.githubusercontent.com/StephenFromAccounting/JoynCon/joycon-only/tools/build_install_joycon.ps1 | iex
+# Build only, no install:  $env:JC_NOINSTALL=1; irm https://raw.githubusercontent.com/StephenFromAccounting/JoynCon/main/tools/build_install_joycon.ps1 | iex
+# Build + install, run with:  irm https://raw.githubusercontent.com/StephenFromAccounting/JoynCon/main/tools/build_install_joycon.ps1 | iex
 # Continue, not Stop: Windows PowerShell 5.1 turns any stderr text from adb/gradle into a fatal error
 # under Stop. Every step checks its own result and throws on failure instead.
 $ErrorActionPreference = "Continue"
 # The progress bar makes Invoke-WebRequest in PowerShell 5.1 many times slower; hide it.
 $ProgressPreference = "SilentlyContinue"
 function Step($m) { Write-Host "`n=== $m ===" -ForegroundColor Cyan }
-$branch = "joycon-only"
+$branch = "main"
 $pkg = "com.joyncon.ts_jconly"
 
 try {

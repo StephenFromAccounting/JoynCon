@@ -35,7 +35,7 @@ private fun openAccessibilitySettings(context: Context) {
 }
 
 /**
- * The "*" popup on the Mappings screen. Shows the bridge status and the required in-app disclosure;
+ * The accessibility-icon popup on the Home screen. Shows the bridge status and the required in-app disclosure;
  * "Accept" is the affirmative consent before opening Accessibility settings (same text as before).
  */
 @Composable
@@ -44,11 +44,11 @@ fun AccessibilityBridgeDialog(onDismiss: () -> Unit) {
     val enabled = remember { isAccessibilityBridgeEnabled(context) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Accessibility bridge") },
+        title = { Text("Accessibility (fallback engine)") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatusLight("Bridge enabled", enabled, iconOn = Icons.Filled.Accessibility, iconOff = Icons.Filled.Accessibility)
-                Text("Shizuku mode only, buttons only. Root mode does not need it.", style = MaterialTheme.typography.bodySmall)
+                Text("Third engine, buttons only. Used only when Root and Shizuku can't merge. Also in Setup > Engine.", style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.accessibility_disclosure_body), style = MaterialTheme.typography.bodySmall)
             }
         },
@@ -64,9 +64,9 @@ fun AccessibilityBridgeDialog(onDismiss: () -> Unit) {
     )
 }
 
-/** Accessibility bridge section (same format and consent flow as before), shown first on the Wireless ADB tab. */
+/** Accessibility part of the Engine card: status, what it does, and the consent flow before opening settings. */
 @Composable
-fun BridgeSection() {
+fun AccessibilityEngineRows() {
     val context = LocalContext.current
     var showDisclosure by remember { mutableStateOf(false) }
     val enabled = remember { isAccessibilityBridgeEnabled(context) }
@@ -86,12 +86,10 @@ fun BridgeSection() {
         )
     }
 
-    SectionCard("Accessibility bridge") {
-        StatusLight("Bridge enabled", enabled, iconOn = Icons.Filled.Accessibility, iconOff = Icons.Filled.Accessibility)
-        Text(
-            "Buttons-only backup path for phones where Shizuku can't reach /dev/uinput. It can't merge sticks, and root mode doesn't need it.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        AppButton(onClick = { showDisclosure = true }) { Text("Open Accessibility settings") }
-    }
+    StatusLight("Accessibility fallback on", enabled, iconOn = Icons.Filled.Accessibility, iconOff = Icons.Filled.Accessibility)
+    Text(
+        "Buttons only, no sticks. Only needed when neither Root nor Shizuku can reach /dev/uinput.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    AppOutlinedButton(onClick = { showDisclosure = true }) { Text("Open Accessibility settings") }
 }

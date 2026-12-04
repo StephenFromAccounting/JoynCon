@@ -3,7 +3,7 @@
 Maintained by **Josiah Ball** (GitHub: [StephenFromAccounting](https://github.com/StephenFromAccounting)), a free hobby project.
 
 All changes in Josiah's fork of [JoynCon](https://github.com/easton57/JoynCon) by Easton Seidel.
-Newest first. Branches: `joycon-only` (root + Shizuku, Joy-Cons only, newest), `no-root` (Shizuku only),
+Newest first. Branches: `main` (newest, all-in-one), `joycon-only` (root + Shizuku, Joy-Cons only), `no-root` (Shizuku only),
 `root-overhaul` (root7 and earlier), all built on the upstream tag `v0.1.0`.
 The full debugging and build log is in [WORKLOG.md](WORKLOG.md).
 
@@ -23,6 +23,36 @@ Legend: **Added** = new feature · **Changed** = works differently · **Fixed** 
    - **Shizuku** (no root): the engine runs inside Shizuku's "bridge" process, which has the shell user's
      `input` and `uhid` groups. Without root that's the only way in, so the bridge is used then.
 5. A foreground service with a **persistent notification** keeps it all alive while a game is open.
+
+---
+
+## 0.5.0-joycon — 5 Dec 2026 (branch `main`) — WRITTEN, NOT TESTED
+
+> ⚠️ **Untested.** This version was written up but has not been compiled or run on a phone yet.
+> Build it, try it, and expect fixes. Everything below is what the code is meant to do.
+
+### Changed
+- **Menu cut from 8 screens to 6:** JoynCon (home), Test, Setup, Diagnostics, Changelog, About & licences.
+  - **Test** = Controller test + Gyro & NFC, as two tabs.
+  - **Diagnostics** = self-test, spoof profile, game controllers and kernel codes, plus the Verbose console as a tab.
+  - **Setup** = Engine, Keep running and Appearance.
+- **One Engine card** for all three ways in: **1 · Root**, **2 · Shizuku (no root)**, **3 · Accessibility (fallback)**.
+  Auto still picks Root if the phone has it, otherwise Shizuku. Accessibility is the last resort (buttons only).
+- The **"*" button on the home screen is now an accessibility icon** (the person figure). It opens the accessibility fallback.
+- **Keep alive** is one button: turns off battery optimisation, then adds JoynCon to the Doze whitelist through root / Shizuku.
+- **Guide button** (Home or Capture) is chosen only in the Buttons list (row "Guide"); the second picker above it is gone.
+- Xbox One profile renamed **Xbox One S (XInput)** (045e:02ea, Model 1708 USB layout).
+
+### Removed
+- **All 14 colour themes.** One **Greyscale** theme is left: black, white and greys, with Dark / Light / Follow phone.
+- **SL / SR** (the rail buttons on the inner side of each Joy-Con) are no longer mapped or offered in the lists.
+  ZL / ZR stay: they are the triggers (LT / RT, L2 / R2).
+- **PlayStation 3** and **Wii U Pro** profiles. A saved PS3 choice moves to PS4, Wii U Pro to Switch Pro.
+  Profiles left: PS4, PS5, Xbox One S, Xbox 360, Switch Pro, DirectInput, Emulator.
+
+### Added
+- **About & licences** screen: everyone on the project and every licence used.
+- Version 0.5.0-joycon (versionCode 10). Built on top of upstream's Apache-2.0 licence commit.
 
 ---
 
